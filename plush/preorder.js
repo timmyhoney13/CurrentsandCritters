@@ -15,7 +15,7 @@
  *   <span data-ccpo-qty="whale-shark"></span>                   a stepper, anywhere
  *
  * The rules shown to the customer, in one place (and mirrored server-side):
- *   $44.99 each + shipping and handling (copy matches the Bearded Seal Studios shop).
+ *   $44.99 each + shipping and handling; shown as "??" while catalog.priceDisplay is set (copy matches the Bearded Seal Studios shop).
  *   Order 3 plushies (any mix) = free shipping and $5 off each in the USA.
  *   The deal covers the first 3 only (bundleMaxItems): more are full price and
  *   their shipping is calculated at checkout. Outside the USA the $5 off each
@@ -60,7 +60,7 @@
   }
   function dollars(cents) { return cents % 100 ? money(cents) : "$" + (cents / 100); }
   function deal() { return CAT.bundleDiscountCents ? dollars(CAT.bundleDiscountCents) + " off each + free shipping" : "free shipping"; }
-  function money(cents) { cents = Math.round(cents); return "$" + Math.floor(cents / 100).toLocaleString("en-US") + "." + ("0" + (cents % 100)).slice(-2); }
+  function money(cents) { if (CAT && CAT.priceDisplay) return CAT.priceDisplay; cents = Math.round(cents); return "$" + Math.floor(cents / 100).toLocaleString("en-US") + "." + ("0" + (cents % 100)).slice(-2); }
   function plural(n, one, many) { return n === 1 ? one : many; }
   function icon(name) {
     var P = {
@@ -283,7 +283,7 @@
       h("div", { class: "ccpo-card-body" }, [
         h("p", { class: "ccpo-kicker" }, [h("span", { class: "ccpo-dot" }), p.family + " · First run"]),
         h("h3", { class: "ccpo-card-title", text: p.name }),
-        h("p", { class: "ccpo-price" }, [h("b", { text: money(p.priceCents) }), h("span", { text: " " + CAT.priceNote })]),
+        h("p", { class: "ccpo-price" }, [h("b", { text: (CAT.priceDisplay ? "Price " : "") + money(p.priceCents) }), h("span", { text: " " + CAT.priceNote })]),
         h("p", { class: "ccpo-blurb", text: p.blurb }),
         h("p", { class: "ccpo-blurb ccpo-dealnote" }, [h("b", { text: money(p.priceCents) + " " + CAT.priceNote + "." }), " " + CAT.dealText]),
         h("ul", { class: "ccpo-specs", "aria-label": "Size and weight" }, [
@@ -513,7 +513,7 @@
       h("h1", { class: "ccpo-h1", html: "Critters you can <em>hold.</em>" }),
       h("p", { class: "ccpo-lead", text: "The Whale Shark and the Loggerhead Sea Turtle are swimming off the Currents and Critters cards and into your arms. Reserve yours today. It's free, and we'll email you the moment pre-orders open." }),
       h("ul", { class: "ccpo-chips" }, [
-        h("li", { class: "is-price" }, [h("b", { text: money(CAT.products[0].priceCents) }), " each " + CAT.priceNote]),
+        h("li", { class: "is-price" }, [h("b", { text: (CAT.priceDisplay ? "Price " : "") + money(CAT.products[0].priceCents) }), " each " + CAT.priceNote]),
         h("li", { class: "is-ship" }, [icon("truck"), "Order " + CAT.freeShippingMin + ": free shipping + " + dollars(CAT.bundleDiscountCents) + " off each in the USA"]),
         h("li", null, [icon("heart"), CAT.pledge])]),
       days > 0 ? h("p", { class: "ccpo-count" }, [h("b", { text: String(days) }), " " + plural(days, "day", "days") + " until launch · " + CAT.launchLabel]) : null

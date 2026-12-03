@@ -3,6 +3,8 @@
   "version": 1,
   "currency": "USD",
   "priceNote": "+ shipping and handling",
+  "priceDisplay": "??",
+  "_priceDisplay": "While set, every price on the plush pages (both sites) shows this instead of dollars. Delete this line to show the real prices again. The server still totals with priceCents.",
   "launchDate": "2027-02-02",
   "launchLabel": "February 2, 2027",
   "freeShippingMin": 3,
