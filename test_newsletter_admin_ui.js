@@ -507,12 +507,41 @@ async function goto(id, wait) {
     out.checks.deniedSaysWhy = /not authorised/i.test(document.getElementById("gateMsg").textContent);
     out.checks.deniedAskedServer =
       window.__POSTS.some(p => p.action === "whoami");
+    out.checks.deniedNoChooser =
+      document.getElementById("chooser").classList.contains("n-hidden") &&
+      !document.querySelector("#chooser [data-choice]");
+    out.checks.deniedNoCritterReach = !/CritterReach/.test(document.body.innerText || "");
 
-    // ── 2. admin gets in ───────────────────────────────────────────
+    // ── 2. admin gets in: first the choice, then the newsletter ─────
     window.__ADMIN_OK = true;
     window.__POSTS.length = 0;
     window.__fireAuth();
     await sleep(600);
+    const ch = document.getElementById("chooser");
+    out.checks.chooserShown = !ch.classList.contains("n-hidden");
+    out.checks.chooserAlone = document.getElementById("gate").classList.contains("n-hidden") &&
+      document.getElementById("app").classList.contains("n-hidden");
+    out.checks.chooserOptions = [...ch.querySelectorAll("[data-choice]")].map(n => n.getAttribute("data-choice"));
+    out.checks.chooserTitles = [...ch.querySelectorAll("[data-choice] h2")].map(n => n.textContent.trim());
+    out.checks.chooserShowsAccount = /timothy\.honey@beardedsealstudios\.com/.test(vis(ch));
+    out.checks.chooserFetchedNothingYet = window.__POSTS.map(p => p.action).join(",") === "whoami";
+    const crLinks = ["chooseCritterreach", "chooseCritterreachMap", "critterreachLink"].map(id => {
+      const a = document.getElementById(id);
+      return a ? { href: a.getAttribute("href"), target: a.target, rel: a.rel } : null;
+    });
+    out.checks.crLinks = crLinks;
+    out.checks.chooserBad = (vis(ch).match(BAD) || []).slice(0, 3);
+    const chSpills = [];
+    ch.querySelectorAll("*").forEach(n => {
+      const r = n.getBoundingClientRect();
+      if (r.width > 0 && r.right > window.innerWidth + 1) chSpills.push((n.className || n.tagName) + " right=" + Math.round(r.right));
+    });
+    out.checks.chooserSpills = chSpills.slice(0, 6);
+    const pick = document.getElementById("chooseNewsletter");
+    if (pick) pick.click();
+    await sleep(600);
+    out.checks.chooserGoneAfterPick = ch.classList.contains("n-hidden") && !ch.querySelector("[data-choice]");
+    out.checks.hashAfterPick = location.hash;
     out.checks.appShown = !document.getElementById("app").classList.contains("n-hidden");
     out.checks.gateHidden = document.getElementById("gate").classList.contains("n-hidden");
     out.checks.whoamiShown =
@@ -691,6 +720,32 @@ async function goto(id, wait) {
       }
     });
     out.spills = spills.slice(0, 6);
+    out.headCritterReachVisible =
+      getComputedStyle(document.getElementById("critterreachLink")).display !== "none";
+
+    // ── 8. coming back, and signing out ────────────────────────────
+    // The auth listener firing again is what a reload does: with the
+    // newsletter's address it goes straight back in, no choice in the way.
+    window.__fireAuth();
+    await sleep(500);
+    out.checks.reloadSkipsChooser =
+      !document.getElementById("app").classList.contains("n-hidden") &&
+      document.getElementById("chooser").classList.contains("n-hidden");
+    document.getElementById("signoutBtn").click();
+    await sleep(300);
+    out.checks.signoutShowsGate = !document.getElementById("gate").classList.contains("n-hidden") &&
+      document.getElementById("app").classList.contains("n-hidden") &&
+      document.getElementById("chooser").classList.contains("n-hidden");
+    out.checks.signoutClearsHash = location.hash === "";
+    window.__fireAuth();
+    await sleep(500);
+    out.checks.nextSigninChoosesAgain = !document.getElementById("chooser").classList.contains("n-hidden") &&
+      document.getElementById("app").classList.contains("n-hidden");
+    const leave = [...document.querySelectorAll("#chooser .n-btn")].find(b => /sign out/i.test(b.textContent));
+    if (leave) leave.click();
+    await sleep(300);
+    out.checks.chooserSignoutWorks = !!leave && !document.getElementById("gate").classList.contains("n-hidden") &&
+      document.getElementById("chooser").classList.contains("n-hidden");
   } catch (e) {
     out.errors.push("THREW: " + (e && e.message) + " @ " + (e && e.stack || "").split("\\n")[1]);
   }
@@ -744,6 +799,26 @@ check("a rejected account is told why", D.checks.deniedSaysWhy);
 check("the SERVER decides access, the first call is whoami",
       D.checks.firstCallIsWhoami);
 check("every API call carries the ID token", D.checks.everyCallCarriesToken);
+check("a rejected account is offered no choice", D.checks.deniedNoChooser);
+check("a rejected account never sees CritterReach", D.checks.deniedNoCritterReach);
+
+// ── after sign-in: the Newsletter, or CritterReach ─────────────────────────
+check("the admin is offered a choice first", D.checks.chooserShown && D.checks.chooserAlone);
+check("the choice is the newsletter, then CritterReach",
+      JSON.stringify(D.checks.chooserOptions) === '["newsletter","critterreach"]' &&
+      JSON.stringify(D.checks.chooserTitles) === '["Newsletter","CritterReach"]',
+      JSON.stringify(D.checks.chooserOptions) + " " + JSON.stringify(D.checks.chooserTitles));
+check("the choice says which account is signed in", D.checks.chooserShowsAccount);
+check("nothing is fetched before a choice is made", D.checks.chooserFetchedNothingYet);
+const CR_WANT = ["http://localhost:8787/", "http://localhost:8787/people-map/", "http://localhost:8787/"];
+check("CritterReach links open the copy on this Mac in a new tab",
+      (D.checks.crLinks || []).length === 3 && D.checks.crLinks.every((l, i) => l && l.href === CR_WANT[i] &&
+        l.target === "_blank" && /noopener/.test(l.rel) && /noreferrer/.test(l.rel)),
+      JSON.stringify(D.checks.crLinks));
+check("the choice has no placeholder junk", (D.checks.chooserBad || []).length === 0, (D.checks.chooserBad || []).join(","));
+check("the choice fits the screen", (D.checks.chooserSpills || []).length === 0, (D.checks.chooserSpills || []).join(" | "));
+check("choosing the newsletter puts the choice away", D.checks.chooserGoneAfterPick);
+check("choosing the newsletter remembers it for a reload", D.checks.hashAfterPick === "#newsletter", D.checks.hashAfterPick);
 check("the admin gets in", D.checks.appShown && D.checks.gateHidden);
 check("the signed-in account is shown in the header", D.checks.whoamiShown);
 check("there is a nav button per section", D.checks.navCount === SECTIONS.length,
@@ -886,6 +961,12 @@ check("desktop never scrolls sideways", Ddoc.scrollW <= Dvp.w + 1,
       Ddoc.scrollW + " > " + Dvp.w);
 check("nothing spills off the right edge", (D.spills || []).length === 0,
       (D.spills || []).join(" | "));
+check("the header links to CritterReach on a computer", D.headCritterReachVisible);
+check("a reload while in the newsletter goes straight back to it", D.checks.reloadSkipsChooser);
+check("signing out leaves only the sign-in card", D.checks.signoutShowsGate);
+check("signing out forgets the newsletter choice", D.checks.signoutClearsHash);
+check("the next sign-in offers the choice again", D.checks.nextSigninChoosesAgain);
+check("the choice has its own sign out", D.checks.chooserSignoutWorks);
 
 console.log("\nphone (390×844):");
 const M = run(390, 844);
@@ -896,6 +977,8 @@ check("the page never scrolls sideways", Mdoc.scrollW <= Mvp.w + 1,
       Mdoc.scrollW + " > " + Mvp.w);
 check("nothing spills off the right edge on a phone", (M.spills || []).length === 0,
       (M.spills || []).join(" | "));
+check("the choice fits a phone", (M.checks.chooserSpills || []).length === 0, (M.checks.chooserSpills || []).join(" | "));
+check("a phone, which cannot open CritterReach, gets no header link to it", !M.headCritterReachVisible);
 check("the dashboard still shows every card",
       (M.screens.dashboard||{}).cards === dash.cards,
       (M.screens.dashboard||{}).cards + " vs " + dash.cards);

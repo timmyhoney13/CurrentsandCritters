@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;900&family=Nunito:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="/css/newsletter.css?v=2026-11-21.1">
+<link rel="stylesheet" href="/css/newsletter.css?v=2026-12-22.1">
 </head>
 <body>
 
@@ -42,6 +42,12 @@
 </div>
 
 <!-- ══════════════════════════════════════════════════════════════════
+     CHOICE, drawn by the script only after the server accepts the account:
+     the Newsletter, or CritterReach (which runs on the admin's own Mac)
+     ══════════════════════════════════════════════════════════════════ -->
+<div class="n-gate n-hidden" id="chooser"></div>
+
+<!-- ══════════════════════════════════════════════════════════════════
      APP
      ══════════════════════════════════════════════════════════════════ -->
 <div class="n-app n-hidden" id="app">
@@ -54,6 +60,8 @@
     </div>
     <div class="n-head-spacer"></div>
     <div class="n-whoami" id="whoami"></div>
+    <a class="n-btn small n-head-cr" id="critterreachLink" target="_blank" rel="noopener noreferrer"
+       title="Opens CritterReach on your Mac in a new tab">CritterReach</a>
     <button class="n-btn small" id="signoutBtn">Sign out</button>
   </header>
 
@@ -73,6 +81,6 @@
 <script src="/firebase-config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-<script src="/js/newsletter-admin.js?v=2026-11-21.1"></script>
+<script src="/js/newsletter-admin.js?v=2026-12-22.1"></script>
 </body>
 </html>

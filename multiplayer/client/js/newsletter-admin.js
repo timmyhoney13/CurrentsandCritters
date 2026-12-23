@@ -27,6 +27,12 @@
   "use strict";
 
   var API = "/api/newsletter/";
+  /* CritterReach, the market-research app, runs only on the admin's own Mac
+     and is never served from here. These are plain links to that copy, so
+     they open on that machine while CritterReach is running, and nowhere else. */
+  var CRITTERREACH_URL = "http://localhost:8787/";
+  var CRITTERREACH_MAP_URL = "http://localhost:8787/people-map/";
+  var NEWSLETTER_HASH = "#newsletter";
   var auth = null, currentUser = null, idTokenCache = { token: "", at: 0 };
   var isAdmin = false;
   var state = {
@@ -105,6 +111,7 @@
   /* ── sign-in gate ────────────────────────────────────────────── */
   function showGate(message) {
     $("app").classList.add("n-hidden");
+    hideChooser();
     $("gate").classList.remove("n-hidden");
     var m = $("gateMsg");
     m.textContent = message || "";
@@ -114,7 +121,89 @@
   }
   function showApp() {
     $("gate").classList.add("n-hidden");
+    hideChooser();
     $("app").classList.remove("n-hidden");
+  }
+
+  /* ── after sign-in: the Newsletter, or CritterReach ─────────────
+     Drawn only once the server has said yes (whoami), and emptied again by
+     every gate, so a refused account never even holds the choice. */
+  function hideChooser() {
+    var c = $("chooser");
+    c.classList.add("n-hidden");
+    c.innerHTML = "";
+  }
+  function critterreachLink(cls, text, href, id) {
+    var a = el("a", cls, text);
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.id = id;
+    return a;
+  }
+  function choice(id, title, about) {
+    var box = el("section", "n-choice");
+    box.setAttribute("data-choice", id);
+    box.setAttribute("aria-labelledby", "choice-" + id);
+    var h = el("h2", null, title); h.id = "choice-" + id;
+    box.appendChild(h);
+    box.appendChild(el("p", null, about));
+    return box;
+  }
+  function showChooser(email) {
+    var c = $("chooser");
+    c.innerHTML = "";
+    var panel = el("div", "n-gate-card n-choose-card");
+    var logo = document.createElement("img");
+    logo.className = "n-gate-logo"; logo.src = "/email-logo.png"; logo.alt = "Currents and Critters";
+    panel.appendChild(logo);
+    panel.appendChild(el("h1", null, "What would you like to open?"));
+    panel.appendChild(el("p", "n-choose-who", "Signed in as " + email));
+
+    var grid = el("div", "n-choices");
+    var nl = choice("newsletter", "Newsletter", "Subscribers, drafts and sending, the same as always.");
+    var open = el("button", "n-btn primary", "Open the newsletter");
+    open.type = "button"; open.id = "chooseNewsletter";
+    open.addEventListener("click", enterNewsletter);
+    var nlActs = el("div", "n-choice-actions"); nlActs.appendChild(open);
+    nl.appendChild(nlActs);
+    grid.appendChild(nl);
+
+    var cr = choice("critterreach", "CritterReach",
+                    "The people map, contacts and who you emailed. Opens in a new tab on your Mac while CritterReach is running.");
+    var crActs = el("div", "n-choice-actions");
+    crActs.appendChild(critterreachLink("n-btn primary", "Open CritterReach", CRITTERREACH_URL, "chooseCritterreach"));
+    crActs.appendChild(critterreachLink("n-btn", "People map", CRITTERREACH_MAP_URL, "chooseCritterreachMap"));
+    cr.appendChild(crActs);
+    grid.appendChild(cr);
+    panel.appendChild(grid);
+
+    var foot = el("div", "n-choose-foot");
+    var leave = el("button", "n-btn small", "Sign out");
+    leave.type = "button";
+    leave.addEventListener("click", signOut);
+    foot.appendChild(leave);
+    panel.appendChild(foot);
+
+    c.appendChild(panel);
+    $("gate").classList.add("n-hidden");
+    $("app").classList.add("n-hidden");
+    c.classList.remove("n-hidden");
+  }
+  function enterNewsletter() {
+    // A reload while working in the newsletter comes straight back to it.
+    if (location.hash !== NEWSLETTER_HASH) {
+      try { history.replaceState(null, "", NEWSLETTER_HASH); } catch (_) {}
+    }
+    showApp();
+    buildNav();
+    render();
+    loadCampaigns();
+  }
+  function signOut() {
+    idTokenCache = { token: "", at: 0 };
+    // The next person to sign in on this browser starts at the choice again.
+    if (location.hash === NEWSLETTER_HASH) {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    }
+    if (auth) auth.signOut();
   }
 
   /* ══════════════════════════════════════════════════════════════
@@ -1859,8 +1948,8 @@
         showGate((e && e.message) || "Sign-in failed.");
       });
     });
-    function signOut() { idTokenCache = { token: "", at: 0 }; auth.signOut(); }
     $("signoutBtn").addEventListener("click", signOut);
+    $("critterreachLink").href = CRITTERREACH_URL;
     $("gateSignout").addEventListener("click", signOut);
 
     auth.onAuthStateChanged(function (user) {
@@ -1886,10 +1975,8 @@
           img.src = user.photoURL; img.alt = ""; w.appendChild(img);
         }
         w.appendChild(el("span", null, d.email));
-        showApp();
-        buildNav();
-        render();
-        loadCampaigns();
+        if (location.hash === NEWSLETTER_HASH) enterNewsletter();
+        else showChooser(d.email || user.email || "the admin account");
       });
     });
   }

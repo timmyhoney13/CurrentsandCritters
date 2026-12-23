@@ -107,6 +107,37 @@ body::before {
 .n-gate-msg.err { color: var(--n-bad); font-weight: 700; }
 
 /* ══════════════════════════════════════════════════════════════════════
+   CHOICE (after sign-in): the Newsletter, or CritterReach
+   The same card as the gate, wider, holding two equal panels. Newsletter
+   comes first because it is the one that lives here; CritterReach opens the
+   copy running on the admin's Mac in a new tab.
+   ══════════════════════════════════════════════════════════════════════ */
+.n-choose-card { max-width: 720px; }
+.n-gate-card .n-choose-who { margin: 0 0 22px; font-size: .86rem; word-break: break-word; }
+.n-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; text-align: left; }
+.n-choice {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 18px 18px 16px;
+  background: var(--n-sunk);
+  border: 1px solid var(--n-line);
+  border-radius: var(--n-r);
+}
+.n-choice h2 {
+  font-family: "Cinzel", serif; font-weight: 900;
+  font-size: 1.02rem; color: #1b5d94; margin: 0; letter-spacing: .3px;
+}
+.n-gate-card .n-choice p { margin: 0; font-size: .86rem; line-height: 1.5; }
+/* The description takes the slack, so both panels' buttons share one line. */
+.n-choice > p { flex: 1 1 auto; }
+.n-choice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.n-choose-foot { margin-top: 18px; }
+a.n-btn { text-decoration: none; }
+@media (max-width: 600px) {
+  .n-choices { grid-template-columns: minmax(0, 1fr); }
+  .n-choose-card { padding: 30px 20px 24px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
    BUTTONS: four kinds, and they mean four different things
    ══════════════════════════════════════════════════════════════════════ */
 .n-btn {
@@ -476,6 +507,8 @@ table.n-table { width: 100%; border-collapse: collapse; font-size: .86rem; min-w
   .n-body { padding: 18px 16px 60px; }
   .n-head { padding: 12px 16px; }
   .n-whoami span { display: none; }
+  /* CritterReach lives on the Mac; a phone has nowhere to open it. */
+  .n-head-cr { display: none; }
   .n-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .n-card { min-height: 104px; }
   .n-card-val { font-size: 1.5rem; }
