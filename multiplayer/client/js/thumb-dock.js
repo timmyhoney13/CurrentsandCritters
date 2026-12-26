@@ -1,0 +1,920 @@
+/* ════════════════════════════════════════════════════════════════
+ * THE THUMB DOCK: the table for a touch screen held sideways.
+ *
+ * device-select.js decides WHEN (a real touch, in a match, held the long
+ * way) and puts .cc-td on <html>. preview.css ("THE THUMB DOCK") lays the
+ * table out. This file is the part a stylesheet cannot do:
+ *
+ *   ┌ Menu ─ what to do now ─────────────────────── players ┐
+ *   │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages│
+ *   │      │                                         │ Strategy│
+ *   │ Deck │   your hand                             │ Undo    │
+ *   │      │                                         │ [ BIG ] │
+ *   └──────┴─────────────────────────────────────────┴─────────┘
+ *
+ *   1. FIT. Every size is measured from the screen it is on, so the Oceans
+ *      are exactly one row tall and nothing scrolls but the reef.
+ *   2. TAP A CARD, TAP AN OCEAN. Tapping a card in your hand picks it up: the
+ *      card bar shows it (and which half, for a two-sided card) and every
+ *      Ocean it can go on glows. Tap one and you pay for it from your hand;
+ *      the gold button plays it. The same for moving an animal.
+ *   3. ONE BIG BUTTON. It is always in the same place under the right thumb
+ *      and always says what it will do: End Turn, Play Card, Pay 2,
+ *      Discard 1. It is gold only when it is the thing this turn waits on.
+ *
+ * It decides NOTHING about the rules. Every glow is a legal action the server
+ * sent, and every play goes through the game's own functions
+ * (window.__ccTDBridge, in preview-app.js), the same ones the computer table
+ * uses.
+ * ════════════════════════════════════════════════════════════════ */
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  function B() { return window.__ccTDBridge || null; }
+  function on() { return root.classList.contains("cc-td"); }
+  function $(id) { return document.getElementById(id); }
+  function num(v) { return Number(v); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
+  function cap(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
+  var SIDE_WORD = { top: "top", bottom: "bottom", left: "left", right: "right", center: "" };
+  var DIR_OF = { top: "up", bottom: "down", left: "left", right: "right" };
+
+  // ── State ─────────────────────────────────────────────────────────
+  var sel = null;      // the hand card picked up: {entryUid, faceUid}
+  var mov = null;      // the animal picked up to move: {faceUid, oceanUid, name}
+  var staged = null;   // a free play or a move, waiting for the big button
+  var starOff = false; // "skip the ★ this time", from the star box
+  var ui = null;       // the elements this file adds, built once
+
+  // ── What the server allows ────────────────────────────────────────
+  function acts() { var b = B(); return (b && b.actions()) || []; }
+  function faceOf(a) { return num(a.face_uid != null ? a.face_uid : a.card_uid); }
+  function isPlay(a) { return a && (a.kind === "play_ocean" || a.kind === "play_to_ocean"); }
+  function playsOfEntry(entryUid) { return acts().filter(function (a) { return isPlay(a) && num(a.card_uid) === num(entryUid); }); }
+  function entryFaces(entryUid) {
+    var b = B(), e = b && b.entry(entryUid);
+    if (!e) return [];
+    return (Array.isArray(e.faces) && e.faces.length) ? e.faces : [e];
+  }
+  // The places the picked-up card can go, one per Ocean (or one for "start
+  // a new Ocean"), each with its plain play and, when the server offers one,
+  // the same play with the ★.
+  function targets() {
+    var out = [], by = {};
+    function add(key, a, oceanUid) {
+      var t = by[key];
+      if (!t) { t = by[key] = { key: key, oceanUid: oceanUid, plain: null, star: null, any: a }; out.push(t); }
+      if (a.kind === "move_between_oceans" || !a.use_star) { if (!t.plain) t.plain = a; }
+      else if (!t.star) t.star = a;
+    }
+    if (sel) {
+      acts().forEach(function (a) {
+        if (!isPlay(a) || num(a.card_uid) !== sel.entryUid || faceOf(a) !== sel.faceUid) return;
+        if (a.kind === "play_ocean") add("new", a, null);
+        else add("o" + num(a.ocean_uid), a, num(a.ocean_uid));
+      });
+    } else if (mov) {
+      acts().forEach(function (a) {
+        if (a.kind !== "move_between_oceans" || faceOf(a) !== mov.faceUid || num(a.source_ocean_uid) !== mov.oceanUid) return;
+        add("o" + num(a.ocean_uid), a, num(a.ocean_uid));
+      });
+    }
+    return out;
+  }
+  function stagedKey() {
+    var a = staged || (B() && B().paying());
+    if (!a) return "";
+    return a.kind === "play_ocean" ? "new" : "o" + num(a.ocean_uid);
+  }
+
+  // ── 1. FIT ────────────────────────────────────────────────────────
+  // One set of numbers from the screen's own height. A phone on its side is
+  // 280 to 430 CSS px tall, a tablet 650 to 1000: the same layout, scaled.
+  var lastFit = "";
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function fit(force) {
+    var g = $("pv-game");
+    if (!g) return;
+    if (!on()) {
+      if (lastFit) { lastFit = ""; FIT_VARS.forEach(function (k) { g.style.removeProperty(k); root.style.removeProperty(k); }); }
+      return;
+    }
+    var W = window.innerWidth || 0, H = window.innerHeight || 0;
+    if (!W || !H) return;
+    var key = W + "x" + H;
+    if (!force && key === lastFit) return;
+    lastFit = key;
+    var top  = Math.round(clamp(H * 0.12, 40, 54));
+    var cardH = Math.round(clamp(H * 0.24, 64, 138));
+    var cardW = Math.round(cardH / 1.4);
+    var handH = cardH + Math.round(clamp(H * 0.05, 14, 30));
+    var poolW = Math.round(clamp(H * 0.17, 48, 92));
+    // A narrow phone gives the reef the room: the Pool is two columns of
+    // cards as wide as the screen can spare, never under a fingertip.
+    if (W < 700) poolW = Math.min(poolW, Math.round(clamp(W * 0.085, 46, 92)));
+    var tray = poolW * 2 + 18;
+    var dock = Math.round(clamp(H * 0.25, 84, 124));
+    var btn  = Math.round(clamp(H * 0.115, 38, 52));
+    var big  = Math.round(clamp(H * 0.2, 62, 104));
+    var fs   = Math.round(clamp(H * 0.036, 12, 16) * 10) / 10;
+    var reefH = H - top - handH - 14;
+    var hubH = clamp(reefH - 6, 110, 305);
+    // A hub is half an animal, the Ocean, half an animal, and 14px of frame.
+    var oceanH = Math.floor((hubH - 14) / (1 + 118 / 175));
+    var miniH = Math.floor(oceanH * 118 / 175);
+    var vars = {
+      "--td-top": top + "px", "--td-tray": tray + "px", "--td-dock": dock + "px",
+      "--td-btn": btn + "px", "--td-big": big + "px", "--td-pool-w": poolW + "px",
+      "--td-pool-h": Math.round(poolW * 1.4) + "px", "--td-hand-h": handH + "px",
+      "--td-fs": fs + "px", "--td-fs-s": Math.max(11, fs - 1.5) + "px", "--td-fs-l": (fs + 2) + "px",
+      "--hand-card-w": cardW + "px", "--hand-card-h": cardH + "px",
+      "--ocean-w": Math.round(oceanH / 1.4) + "px", "--ocean-h": oceanH + "px",
+      "--mini-w": Math.round(miniH / 1.405) + "px", "--mini-h": miniH + "px",
+    };
+    // The dock's own sizes go on the root, where Messages, toasts and the
+    // draw notice (all outside #pv-game) can see them; the game's card sizes
+    // go on #pv-game, over the desktop values the root may still carry.
+    Object.keys(vars).forEach(function (k) { (k.indexOf("--td-") === 0 ? root : g).style.setProperty(k, vars[k]); });
+    try { if (window.__ccApplyHandLayout) window.__ccApplyHandLayout(); } catch (_) {}
+    requestAnimationFrame(paintPager);
+  }
+  var FIT_VARS = ["--td-top", "--td-tray", "--td-dock", "--td-btn", "--td-big", "--td-pool-w", "--td-pool-h",
+    "--td-hand-h", "--td-fs", "--td-fs-s", "--td-fs-l", "--hand-card-w", "--hand-card-h",
+    "--ocean-w", "--ocean-h", "--mini-w", "--mini-h"];
+
+  // ── The pieces this file adds (built once, shown only in .cc-td) ──
+  function build() {
+    if (ui || !$("pv-game")) return ui;
+    ui = {};
+    var game = $("pv-game");
+
+    // The top bar: Menu, what to do now, the players. The menu, the turn
+    // banner and the two seat clusters MOVE in here while the thumb dock is
+    // on (they are found by id everywhere, so nothing else notices) and go
+    // back where they were when it is off.
+    ui.top = el("div", "td-top"); ui.top.id = "td-top";
+    ui.seats = el("div", "td-seats"); ui.seats.id = "td-seats";
+    ui.top.appendChild(ui.seats);
+    // While the Menu is open, a tap anywhere else only closes it. This clear
+    // layer, above everything on the table and below the Menu, takes that
+    // tap, so the same finger never also picks a card, opens a player's
+    // board or scrolls the reef. (The game's own "click outside closes the
+    // Menu" sees a click outside, and closes it.)
+    ui.scrim = el("div", "td-scrim"); ui.scrim.id = "td-scrim"; ui.scrim.setAttribute("aria-hidden", "true");
+    ui.top.appendChild(ui.scrim);
+    var drop = $("pv-menu-drop");
+    if (drop && window.MutationObserver) {
+      new MutationObserver(function () { root.classList.toggle("td-menu-open", drop.classList.contains("open")); })
+        .observe(drop, { attributes: true, attributeFilter: ["class"] });
+    }
+    game.appendChild(ui.top);
+
+    // The card panel: the card you picked up, which half of it, where it
+    // goes, and Cancel. It stands in the Pool's place (a turn is a draw OR a
+    // play, so the Pool has nothing to offer once a card is in your hand's
+    // grip), which leaves the hand on screen: tap another card to switch.
+    ui.bar = el("div", "td-cardbar"); ui.bar.id = "td-cardbar";
+    ui.bar.setAttribute("role", "region"); ui.bar.setAttribute("aria-label", "The card you picked up");
+    ui.barHead = el("div", "tdc-head", "Playing");
+    ui.barRow = el("div", "tdc-row");
+    ui.barCard = el("button", "tdc-card"); ui.barCard.type = "button"; ui.barCard.setAttribute("aria-label", "Read this card");
+    ui.barImg = el("img"); ui.barImg.alt = ""; ui.barCard.appendChild(ui.barImg);
+    ui.barHalf = el("span", "tdc-half"); ui.barCard.appendChild(ui.barHalf);
+    ui.barText = el("div", "tdc-text");
+    ui.barName = el("div", "tdc-name"); ui.barCost = el("div", "tdc-cost");
+    // The name is the panel's title, the whole width of it: beside the
+    // picture a name like "Bottlenose Dolphin" had 63px and broke mid-word.
+    ui.barText.appendChild(ui.barCost);
+    ui.barRow.appendChild(ui.barCard); ui.barRow.appendChild(ui.barText);
+    ui.barRule = el("div", "tdc-rule");
+    ui.barFaces = el("div", "tdc-faces");
+    ui.barCancel = el("button", "tdc-cancel", "Cancel"); ui.barCancel.type = "button";
+    [ui.barHead, ui.barName, ui.barRow, ui.barRule, ui.barFaces, ui.barCancel].forEach(function (n) { ui.bar.appendChild(n); });
+    game.appendChild(ui.bar);
+    ui.barCancel.addEventListener("click", function (e) { e.stopPropagation(); clear(); });
+    ui.barCard.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var b = B(); if (!b) return;
+      if (sel) { var f = faceById(sel.entryUid, sel.faceUid); if (f) b.openZoom(sel.faceUid, f.name, f.text, f.species); }
+      else if (mov) b.openZoom(mov.faceUid, mov.name, mov.text, mov.species);
+    });
+
+    // The reef's pager: ‹ and ›, each with a gold count of the glowing
+    // Oceans that way when you are placing a card.
+    ui.prev = el("button", "td-pager td-prev"); ui.prev.type = "button"; ui.prev.setAttribute("aria-label", "Earlier Oceans");
+    ui.next = el("button", "td-pager td-next"); ui.next.type = "button"; ui.next.setAttribute("aria-label", "More Oceans");
+    ui.prev.innerHTML = '<span class="tdp-arrow" aria-hidden="true">\u2039</span><span class="tdp-n"></span>';
+    ui.next.innerHTML = '<span class="tdp-arrow" aria-hidden="true">\u203a</span><span class="tdp-n"></span>';
+    game.appendChild(ui.prev); game.appendChild(ui.next);
+    ui.prev.addEventListener("click", function (e) { e.stopPropagation(); page(-1); });
+    ui.next.addEventListener("click", function (e) { e.stopPropagation(); page(1); });
+    var table = $("pv-table");
+    if (table) table.addEventListener("scroll", function () { if (on()) requestAnimationFrame(paintPager); }, { passive: true });
+
+    // The dock's own two: the big button and Back (while paying).
+    var dockBar = $("pv-action-bar");
+    ui.big = el("button", "td-big"); ui.big.id = "td-big"; ui.big.type = "button";
+    ui.bigT1 = el("span", "tdb-t1"); ui.bigT2 = el("span", "tdb-t2");
+    ui.big.appendChild(ui.bigT1); ui.big.appendChild(ui.bigT2);
+    ui.back = el("button", "pv-btn pv-btn-tool td-back", "\u2039 Back"); ui.back.id = "td-back"; ui.back.type = "button";
+    if (dockBar) { dockBar.appendChild(ui.back); dockBar.appendChild(ui.big); }
+    ui.big.addEventListener("click", function (e) { e.stopPropagation(); pressBig(); });
+    ui.back.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var c = $("pv-payment-cancel-btn"); if (c) c.click();   // exitPaymentMode()
+      var b = B(); if (b) b.clearPreview();
+      starOff = false;
+      sync();
+    });
+
+    // The pay panel's own pieces, inside the payment band (which the
+    // thumb dock stands in the Pool's place).
+    var band = $("pv-payment-mode-bar");
+    if (band) {
+      ui.payHead = el("div", "tdpay-head", "Paying for");
+      ui.payRow = el("div", "tdpay-row");
+      ui.payCard = el("div", "tdpay-card"); ui.payImg = el("img"); ui.payImg.alt = ""; ui.payCard.appendChild(ui.payImg);
+      ui.payHalf = el("span", "tdc-half"); ui.payCard.appendChild(ui.payHalf);
+      ui.payText = el("div", "tdpay-text");
+      ui.payName = el("b", "tdpay-name"); ui.payWhere = el("span", "tdpay-where");
+      ui.payText.appendChild(ui.payWhere);
+      ui.payRow.appendChild(ui.payCard); ui.payRow.appendChild(ui.payText);
+      ui.payCoins = el("div", "tdpay-coins"); ui.payCoins.setAttribute("aria-hidden", "true");
+      ui.payN = el("div", "tdpay-n"); ui.payN.setAttribute("aria-live", "polite");
+      ui.payStar = el("button", "tdpay-star"); ui.payStar.type = "button";
+      ui.payStarT1 = el("span", "tds-t1"); ui.payStarT2 = el("span", "tds-t2");
+      ui.payStar.appendChild(ui.payStarT1); ui.payStar.appendChild(ui.payStarT2);
+      ui.payBox = el("div", "tdpay"); ui.payBox.id = "td-pay";
+      [ui.payHead, ui.payName, ui.payRow, ui.payCoins, ui.payN, ui.payStar].forEach(function (n) { ui.payBox.appendChild(n); });
+      band.insertBefore(ui.payBox, band.firstChild);
+      ui.payStar.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (ui.payStar.getAttribute("aria-disabled") === "true") return;
+        starOff = !starOff; sync();
+      });
+    }
+
+    // The card zoom's one button (Draw this card, from the Pool), or the
+    // reason a card cannot be played right now.
+    var info = $("pv-zoom-info");
+    if (info && info.parentNode) {
+      ui.zoomGo = el("div", "td-zoom-go"); ui.zoomGo.id = "td-zoom-go";
+      info.parentNode.insertBefore(ui.zoomGo, info.nextSibling);
+    }
+
+    // Away (Surf's Up) and Full Screen move from the dock into the Menu:
+    // the dock keeps the four a thumb needs every turn. Each item presses
+    // the real button, so nothing about them changes but where they are.
+    var drop = $("pv-menu-drop"), after = $("pv-menu-settings-btn");
+    if (drop) {
+      ui.mSurf = el("button", "pv-menu-item td-menu-item"); ui.mSurf.id = "td-menu-surf"; ui.mSurf.type = "button";
+      ui.mFull = el("button", "pv-menu-item td-menu-item"); ui.mFull.id = "td-menu-full"; ui.mFull.type = "button";
+      var at = after && after.parentNode === drop ? after.nextSibling : null;
+      drop.insertBefore(ui.mFull, at); drop.insertBefore(ui.mSurf, ui.mFull);
+      [[ui.mSurf, "pv-surf-btn"], [ui.mFull, "pv-fullscreen-btn"]].forEach(function (p) {
+        p[0].addEventListener("click", function (e) {
+          e.stopPropagation();
+          var real = $(p[1]); if (real && !real.disabled) real.click();
+          var d = $("pv-menu-drop"), mb = $("pv-menu-btn");
+          if (d && d.classList.contains("open") && mb) mb.click();
+          setTimeout(paintMenu, 400);
+        });
+      });
+      var mb = $("pv-menu-btn"); if (mb) mb.addEventListener("click", function () { setTimeout(paintMenu, 0); });
+    }
+
+    // Settings is the longest box in the game and a phone on its side gives
+    // it about 360px, so its Close button was a long scroll below the
+    // screen. On the dock it also gets a round close button that stays in
+    // its top corner while the box scrolls, and a tap on the dimmed screen
+    // around it closes it, as the Score Breakdown and a player's board do.
+    var sm = $("settings-modal"), sBox = sm && sm.querySelector(".modal-box");
+    if (sBox) {
+      var shut = function () {
+        var c = $("settings-close-btn");
+        if (c) c.click(); else sm.classList.remove("open");
+      };
+      ui.setX = el("button", "td-set-x", "\u2715"); ui.setX.id = "td-settings-x"; ui.setX.type = "button";
+      ui.setX.setAttribute("aria-label", "Close settings");
+      sBox.insertBefore(ui.setX, sBox.firstChild);
+      ui.setX.addEventListener("click", function (e) { e.stopPropagation(); shut(); });
+      sm.addEventListener("click", function (e) { if (on() && e.target === sm) shut(); });
+      document.addEventListener("keydown", function (e) {
+        if (on() && e.key === "Escape" && sm.classList.contains("open")) { e.preventDefault(); shut(); }
+      });
+    }
+
+    window.addEventListener("resize", function () { if (on()) { fit(); sync(); } });
+    // The chip's words and the players' chips are measured in Cinzel and
+    // Nunito: measure again once they have loaded.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { seatKey = ""; if (on()) sync(); });
+    return ui;
+  }
+
+  // Where the moved pieces live when the thumb dock is off.
+  var home = null;
+  function dockPieces(td) {
+    build();
+    if (!ui) return;
+    var menu = document.querySelector(".pv-menu-wrap"), banner = $("pv-turn-banner");
+    var left = $("pv-seats-left"), right = $("pv-seats-right");
+    if (!home && menu && banner && left && right) {
+      home = {
+        menu: [menu.parentNode, menu.nextSibling], banner: [banner.parentNode, banner.nextSibling],
+        left: [left.parentNode, left.nextSibling], right: [right.parentNode, right.nextSibling],
+      };
+    }
+    if (!home) return;
+    if (td) {
+      if (menu.parentNode !== ui.top) ui.top.insertBefore(menu, ui.top.firstChild);
+      if (banner.parentNode !== ui.top) ui.top.insertBefore(banner, ui.seats);
+      if (left.parentNode !== ui.seats) ui.seats.appendChild(left);
+      if (right.parentNode !== ui.seats) ui.seats.appendChild(right);
+    } else {
+      [["menu", menu], ["banner", banner], ["left", left], ["right", right]].forEach(function (p) {
+        var h = home[p[0]], n = p[1];
+        if (n.parentNode === h[0]) return;
+        if (h[1] && h[1].parentNode === h[0]) h[0].insertBefore(n, h[1]); else h[0].appendChild(n);
+      });
+    }
+  }
+
+  // ── 2. TAP A CARD, TAP AN OCEAN ──────────────────────────────────
+  function faceById(entryUid, faceUid) {
+    var fs = entryFaces(entryUid);
+    for (var i = 0; i < fs.length; i++) if (num(fs[i] && fs[i].uid) === num(faceUid)) return fs[i];
+    return fs[0] || null;
+  }
+  function select(entryUid, faceUid) {
+    var b = B(); if (!b) return;
+    sel = { entryUid: num(entryUid), faceUid: num(faceUid) };
+    mov = null; staged = null; starOff = false;
+    b.clearPreview();
+    sync();
+    revealFirstTarget();
+  }
+  function clear() {
+    var b = B();
+    sel = null; mov = null; staged = null; starOff = false;
+    if (b) { b.clearPreview(); if (b.paying()) { var c = $("pv-payment-cancel-btn"); if (c) c.click(); } }
+    sync();
+  }
+  function pickTarget(t) {
+    var b = B(); if (!b || !t) return;
+    var base = t.plain || t.star;
+    var cost = num(base && base.cost_to_pay || 0);
+    starOff = false;
+    if (base.kind === "move_between_oceans" || cost <= 0) {
+      staged = base;
+      b.preview(base);
+      sync();
+      return;
+    }
+    // Paid: stage the ★ version when there is one. Whether the ★ fires is
+    // then simply what you pay with (and the star box), never a tickbox.
+    staged = null;
+    b.stage(t.star || t.plain);
+    sync();
+  }
+  // The ★ twin of a staged play, or its plain twin.
+  function twin(a, wantStar) {
+    return acts().filter(function (x) {
+      return x.kind === a.kind && num(x.card_uid) === num(a.card_uid) && faceOf(x) === faceOf(a)
+        && num(x.ocean_uid != null ? x.ocean_uid : -1) === num(a.ocean_uid != null ? a.ocean_uid : -1)
+        && String(x.face_direction || "") === String(a.face_direction || "") && Boolean(x.use_star) === wantStar;
+    })[0] || null;
+  }
+
+  function pressBig() {
+    var b = B(); if (!b) return;
+    var st = stateNow();
+    if (st.big.off) {
+      if (st.big.why) b.toast(st.big.why, "info");
+      return;
+    }
+    if (st.kind === "pay") {
+      var p = b.paying();
+      // The ★ is what you paid with: no matching card (or "skip it") and the
+      // plain play goes instead of a prompt asking about it.
+      if (p && p.use_star && (starOff || !b.paysForStar(p))) {
+        var plain = twin(p, false);
+        if (plain) b.setPending(plain);
+      }
+      sel = null; starOff = false;
+      var go = $("pv-payment-confirm-btn"); if (go) go.click();
+      sync();
+      return;
+    }
+    if (st.kind === "staged") {
+      var a = staged; sel = null; mov = null; staged = null;
+      b.play(a);
+      sync();
+      return;
+    }
+    if (st.kind === "discard" || st.kind === "tarpon") { var d = $("pv-confirm-discard-btn"); if (d) d.click(); return; }
+    if (st.kind === "turn") { var e = $("pv-end-turn-inline"); if (e && !e.disabled) e.click(); }
+  }
+
+  // ── Called by preview-app.js ──────────────────────────────────────
+  // A card in my hand was tapped (not while paying or discarding). true =
+  // handled here; false = do what the computer table does (open it).
+  function handTap(entryUid, faceUid) {
+    if (!on()) return false;
+    var b = B(); if (!b || !b.myTurn() || b.paying()) return false;
+    var plays = playsOfEntry(entryUid);
+    if (!plays.length) { zoomWhy(entryUid, faceUid); return false; }
+    var want = num(faceUid);
+    // The face that was showing, if it can go somewhere; else the one that can.
+    if (!plays.some(function (a) { return faceOf(a) === want; })) want = faceOf(plays[0]);
+    if (sel && sel.entryUid === num(entryUid) && sel.faceUid === want) { clear(); return true; }
+    select(entryUid, want);
+    return true;
+  }
+  // An animal on my own board was tapped.
+  function boardTap(faceUid, oceanUid, card) {
+    if (!on()) return false;
+    var b = B(); if (!b || !b.myTurn() || b.paying()) return false;
+    var can = acts().some(function (a) { return a.kind === "move_between_oceans" && faceOf(a) === num(faceUid) && num(a.source_ocean_uid) === num(oceanUid); });
+    if (!can) return false;
+    if (mov && mov.faceUid === num(faceUid)) { clear(); return true; }
+    sel = null; staged = null; starOff = false;
+    mov = { faceUid: num(faceUid), oceanUid: num(oceanUid), name: (card && card.name) || "", text: (card && card.text) || "", species: (card && card.species) || "" };
+    b.clearPreview();
+    sync();
+    revealFirstTarget();
+    return true;
+  }
+  // A Pool card was tapped: open it, with Draw this card on it when that is
+  // a move you have. On a touch screen a Pool card is read before it is taken.
+  function poolTap(faceUid, face) {
+    if (!on()) return false;
+    var b = B(); if (!b) return false;
+    b.openZoom(faceUid, face && face.name, face && face.text, face && face.species);
+    var canDraw = b.myTurn() && !b.paying() && acts().some(function (a) { return a.kind === "draw" && num(a.draw_from_pool) === 1; });
+    if (canDraw) zoomButton("Draw this card", "It goes into your hand", function () { b.closeZoom(); b.drawPool(faceUid); });
+    return true;
+  }
+  function zoomReset() { if (ui && ui.zoomGo) { ui.zoomGo.textContent = ""; ui.zoomGo.classList.remove("on"); } }
+  function zoomButton(label, sub, run) {
+    build(); if (!ui || !ui.zoomGo) return;
+    zoomReset();
+    var bt = el("button", "td-zoom-btn"); bt.type = "button";
+    bt.appendChild(el("span", "", label)); if (sub) bt.appendChild(el("small", "", sub));
+    bt.addEventListener("click", function (e) { e.stopPropagation(); run(); });
+    ui.zoomGo.appendChild(bt); ui.zoomGo.classList.add("on");
+  }
+  // Why this card has nowhere to go, in words, under the card itself.
+  function zoomWhy(entryUid, faceUid) {
+    var b = B(); if (!b) return;
+    var why = b.whyNot(entryUid, faceUid);
+    setTimeout(function () {
+      build(); if (!ui || !ui.zoomGo || !why) return;
+      zoomReset();
+      ui.zoomGo.appendChild(el("div", "td-zoom-why", why)); ui.zoomGo.classList.add("on");
+    }, 0);
+  }
+
+  // ── What the table is waiting for, and what the big button says ──
+  function stateNow() {
+    var b = B();
+    var st = { kind: "wait", title: "", hint: "", big: { t1: "", t2: "", off: true, gold: false, why: "" } };
+    if (!b) return st;
+    var lw = b.lw() || {};
+    var my = b.myTurn();
+    var p = b.paying();
+    if (lw.must_discard_to_ten && my) {
+      var need = num(lw.discard_excess || 0), got = b.discardPicked();
+      st.kind = "discard";
+      st.title = "Discard " + need;
+      st.hint = got >= need ? "Press Discard " + need : "Tap " + plural(need - got, "more card") + " to put in the Pool";
+      st.hintS = got >= need ? "" : "Tap " + (need - got) + " more";
+      st.big = { t1: "Discard " + need, t2: got >= need ? "to the Pool" : "pick " + (need - got) + " more", off: got !== need, gold: got === need, why: "Tap " + plural(need, "card") + " in your hand first." };
+      return st;
+    }
+    if (lw.tarpon_discard_active && my) {
+      var n = b.discardPicked();
+      st.kind = "tarpon";
+      st.title = "Swap cards";
+      st.hint = n ? "Press Swap " + n + ", or tap more" : "Tap the cards to swap for new ones";
+      st.hintS = n ? "Press Swap " + n : "Tap cards to swap";
+      var dbtn = $("pv-confirm-discard-btn");
+      var ready = !!(dbtn && !dbtn.disabled);
+      st.big = { t1: n ? "Swap " + n : "Swap", t2: ready ? "for new cards" : "tap cards first", off: !ready, gold: ready, why: "Tap the cards you want to swap first." };
+      return st;
+    }
+    if (p && my) {
+      var cost = num(p.cost_to_pay || 0), have = b.payPicked();
+      st.kind = "pay";
+      st.title = "Pay " + cost;
+      st.hint = have >= cost ? (have + " of " + cost + " picked: press Pay " + cost) : "Tap " + plural(cost - have, "card") + " in your hand to pay";
+      st.hintS = have >= cost ? "Press Pay " + cost : "Tap " + plural(cost - have, "card") + " to pay";
+      st.big = { t1: "Pay " + cost, t2: have >= cost ? (p.face_name || "Play Card") : "pick " + (cost - have) + " more", off: have !== cost, gold: have === cost, why: "Tap " + plural(cost - have, "more card") + " in your hand to pay with." };
+      return st;
+    }
+    if (staged && my) {
+      st.kind = "staged";
+      var isMove = staged.kind === "move_between_oceans";
+      st.title = (isMove ? "Move " : "Play ") + (isMove ? (mov && mov.name) : staged.face_name || "it");
+      st.titleS = isMove ? (mov && mov.name) || "" : staged.face_name || "";
+      st.hint = "Press " + (isMove ? "Move" : "Play Card") + ", or tap another Ocean";
+      st.hintS = "Press " + (isMove ? "Move" : "Play Card");
+      st.big = { t1: isMove ? "Move" : "Play Card", t2: isMove ? "here" : (num(staged.cost_to_pay || 0) ? "" : "free"), off: false, gold: true };
+      return st;
+    }
+    if ((sel || mov) && my) {
+      var ts = targets();
+      st.kind = sel ? "card" : "move";
+      var face = sel ? faceById(sel.entryUid, sel.faceUid) : null;
+      st.title = sel ? ((face && face.name) || "Your card") : ("Move " + (mov.name || "the animal"));
+      var newOcean = ts.length === 1 && ts[0].key === "new";
+      st.hint = !ts.length ? "No spot for this half: switch halves or Cancel"
+        : newOcean ? "Tap the glowing spot" : "Tap a glowing Ocean";
+      if (!ts.length) st.hintS = "No spot: switch halves";
+      if (!sel) st.titleS = mov.name || "";
+      st.big = { t1: sel ? "Play Card" : "Move", t2: "pick an Ocean", off: true, gold: false, why: "Tap a glowing Ocean first." };
+      return st;
+    }
+    if (my) {
+      st.kind = "turn";
+      st.title = b.bannerTitle() || "Your turn";
+      st.titleS = firstClause(st.title);
+      var th = turnHint();
+      st.hint = th.l; st.hintS = th.s;
+      var e = $("pv-end-turn-inline");
+      var can = !!(e && !e.disabled && e.style.display !== "none");
+      var waits = can && b.endTurnWaits();
+      st.big = { t1: "End Turn", t2: waits ? "when you're done" : can ? "or keep playing" : "ends by itself", off: !can, gold: waits, why: "Your turn ends by itself when you draw 2, play a card or move an animal." };
+      return st;
+    }
+    st.kind = "wait";
+    st.title = b.bannerTitle() || "Waiting";
+    // "Bougainville's turn…" can outrun a phone's chip; the glowing seat and
+    // the big button both still say who it is.
+    st.titleS = firstClause(st.title) || (/'s turn/.test(st.title) ? "Their turn" : "");
+    st.hint = "";
+    st.big = { t1: "Waiting", t2: b.whoseTurn() ? "for " + b.whoseTurn() : "", off: true, gold: false, why: "" };
+    return st;
+  }
+  // What you can do right now, in words, from the legal moves (so it never
+  // names one you do not have). Two lengths: l for a chip with room, s for
+  // a narrow phone, where the long one would be cut off mid-word.
+  function turnHint() {
+    var draw = false, play = false, move = false, end = false, drawOnly = true;
+    acts().forEach(function (a) {
+      if (a.kind === "draw") draw = true;
+      else if (isPlay(a)) { play = true; drawOnly = false; }
+      else if (a.kind === "move_between_oceans") { move = true; drawOnly = false; }
+      else if (a.kind === "end_turn") end = true;
+    });
+    var b = B();
+    if (draw && drawOnly && b && b.drawsTaken() > 0) return { l: "Take your second card: the Deck or the Pool", s: "Take 1 more card" };
+    var parts = [], short = [];
+    if (draw) { parts.push("draw 2"); short.push("draw 2"); }
+    if (play) { parts.push("play a card"); short.push("play"); }
+    if (move) { parts.push("move an animal"); short.push("move"); }
+    if (!parts.length) return end ? { l: "Press End Turn when you're done", s: "Press End Turn" } : { l: "", s: "" };
+    var join = function (a) { return cap(a.length === 1 ? a[0] : a.slice(0, -1).join(", ") + " or " + a[a.length - 1]); };
+    return { l: join(parts), s: join(short) };
+  }
+  // "PLAY AGAIN, take another turn!" -> "PLAY AGAIN": what a title keeps
+  // when the chip is too narrow for all of it.
+  function firstClause(t) {
+    var m = /^([^,\u00b7]+)[,\u00b7]/.exec(t || "");
+    return m ? m[1].trim() : "";
+  }
+
+  // ── Painting ──────────────────────────────────────────────────────
+  function sync() {
+    if (!on()) return;
+    build(); if (!ui) return;
+    var b = B(); if (!b) return;
+    // A pick that the server no longer allows (the turn moved on, the card
+    // left the hand) is dropped rather than left glowing.
+    if (!b.myTurn()) { sel = null; mov = null; staged = null; }
+    if (sel && !playsOfEntry(sel.entryUid).length && !b.paying()) sel = null;
+    if (mov && !targets().length) mov = null;
+    if (staged && !acts().some(function (a) { return sameAct(a, staged); })) staged = null;
+    var st = stateNow();
+    root.classList.toggle("td-st-card", st.kind === "card" || st.kind === "move" || st.kind === "staged");
+    root.classList.toggle("td-st-pay", st.kind === "pay");
+    root.classList.toggle("td-st-mine", st.kind !== "wait");
+    fitSeats();
+    paintChip(st);
+    paintBig(st);
+    paintBar(st);
+    paintTargets(st);
+    paintPay(st);
+    // The card you picked up stands up out of the fan.
+    document.querySelectorAll("#pv-hand .pv-hand-card").forEach(function (c) {
+      c.classList.toggle("td-picked", !!sel && num(c.dataset.entryUid) === sel.entryUid && st.kind !== "pay");
+    });
+    requestAnimationFrame(paintPager);
+    // The Deck turns gold when the second card is what the turn waits on.
+    root.classList.toggle("td-draw-now", st.kind === "turn" && b.drawsTaken() > 0
+      && acts().some(function (a) { return a.kind === "draw"; }));
+    paintMenu();
+  }
+  // The players' chips: names while they fit, then scores only, then faces
+  // that still wear their points (a badge, from data-td-pts). The turn chip
+  // beside them keeps CHIP_MIN, room for its short words ("Tap 2 cards to
+  // pay"); everything past that goes to the players. 176 px is the widest
+  // short line measured in the chip's fonts ("YOUR FINAL TURN", 128 px) plus
+  // its 46 px of padding and border.
+  var seatKey = "", CHIP_MIN = 176;
+  function fitSeats() {
+    var s = ui.seats; if (!s || !ui.top) return;
+    var seats = s.querySelectorAll(".pv-seat:not(.pv-seat-empty)");
+    [].forEach.call(seats, function (x) {
+      var sc = x.querySelector(".pv-seat-score");
+      var m = sc && /-?\d+/.exec(sc.textContent || "");
+      var v = m ? m[0] : "";
+      if (x.dataset.tdPts !== v) x.dataset.tdPts = v;
+    });
+    var key = ui.top.clientWidth + ":" + [].map.call(seats, function (x) { return x.textContent.length; }).join(",");
+    if (key === seatKey) return;
+    seatKey = key;
+    s.classList.remove("td-compact", "td-tiny");
+    var menu = ui.top.querySelector(".pv-menu-wrap");
+    var cs = getComputedStyle(ui.top);
+    var room = ui.top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+      - 2 * (parseFloat(cs.columnGap) || 0) - (menu ? menu.offsetWidth : 0) - CHIP_MIN;
+    if (s.scrollWidth > room) s.classList.add("td-compact");
+    if (s.scrollWidth > room) { s.classList.remove("td-compact"); s.classList.add("td-tiny"); }
+  }
+  function sameAct(a, s) {
+    return a.kind === s.kind && num(a.card_uid) === num(s.card_uid) && faceOf(a) === faceOf(s)
+      && num(a.ocean_uid != null ? a.ocean_uid : -1) === num(s.ocean_uid != null ? s.ocean_uid : -1)
+      && num(a.source_ocean_uid != null ? a.source_ocean_uid : -1) === num(s.source_ocean_uid != null ? s.source_ocean_uid : -1)
+      && Boolean(a.use_star) === Boolean(s.use_star);
+  }
+  // How wide a line of the chip would be, in the font its ::before (title)
+  // or ::after (hint) is drawn in.
+  var meter = null;
+  function lineW(el, pseudo, text) {
+    if (!text) return 0;
+    try {
+      var cs = getComputedStyle(el, pseudo);
+      meter = meter || document.createElement("canvas").getContext("2d");
+      meter.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+      return meter.measureText(text).width + (parseFloat(cs.letterSpacing) || 0) * text.length;
+    } catch (_) { return 0; }
+  }
+  function paintChip(st) {
+    var banner = $("pv-turn-banner"); if (!banner) return;
+    var title = st.title, hint = st.hint;
+    var cs = getComputedStyle(banner);
+    var room = banner.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 2;
+    if (room > 0) {
+      if (st.titleS && lineW(banner, "::before", title) > room) title = st.titleS;
+      if (st.hintS && lineW(banner, "::after", hint) > room) hint = st.hintS;
+    }
+    if (banner.dataset.tdTitle !== title) banner.dataset.tdTitle = title;
+    if (banner.dataset.tdHint !== hint) banner.dataset.tdHint = hint;
+    banner.classList.toggle("td-hint-on", !!hint);
+  }
+  function paintBig(st) {
+    var bg = st.big;
+    if (ui.bigT1.textContent !== bg.t1) ui.bigT1.textContent = bg.t1;
+    if (ui.bigT2.textContent !== bg.t2) ui.bigT2.textContent = bg.t2;
+    ui.big.classList.toggle("off", !!bg.off);
+    ui.big.classList.toggle("gold", !!bg.gold);
+    ui.big.classList.toggle("ready", !bg.off && !bg.gold);
+    ui.big.setAttribute("aria-disabled", bg.off ? "true" : "false");
+    ui.big.setAttribute("aria-label", (bg.t1 + " " + bg.t2).trim());
+    var paying = st.kind === "pay";
+    ui.back.style.display = paying ? "" : "none";
+    root.classList.toggle("td-back-on", paying);
+  }
+  // A card name never breaks inside a word ("CALIFORN / IA GULL"): it gets
+  // a little smaller until its longest word fits on a line and the whole
+  // name fits in three, never under 10px. Refit only when the words or the
+  // room change.
+  function fitName(e) {
+    if (!e || !e.clientWidth) return;
+    var key = e.textContent + "|" + e.clientWidth;
+    if (e.dataset.fit === key) return;
+    e.style.fontSize = "";
+    var fs = parseFloat(getComputedStyle(e).fontSize) || 13, n = 0;
+    while ((e.scrollWidth > e.clientWidth + 0.5 || e.scrollHeight > e.clientHeight + 1) && fs > 10 && n++ < 16) {
+      fs -= 0.5; e.style.fontSize = fs + "px";
+    }
+    e.dataset.fit = key;
+  }
+  function paintBar(st) {
+    var show = st.kind === "card" || st.kind === "move" || st.kind === "staged";
+    ui.bar.classList.toggle("on", show);
+    if (!show) return;
+    var b = B();
+    var faceUid, name, text, species;
+    if (sel) {
+      var f = faceById(sel.entryUid, sel.faceUid) || {};
+      faceUid = sel.faceUid; name = f.name || ""; text = f.text || ""; species = f.species || "";
+    } else if (mov) { faceUid = mov.faceUid; name = mov.name; text = mov.text; species = mov.species; }
+    else return;
+    var src = b.imageFor(faceUid);
+    if (ui.barImg.getAttribute("src") !== src) ui.barImg.setAttribute("src", src);
+    var half = b.halfPos(faceUid);
+    ui.barHalf.className = "tdc-half h-" + half;
+    ui.barName.textContent = name;
+    fitName(ui.barName);
+    ui.barHead.textContent = mov ? "Moving" : "Playing";
+    var rule = b.mainText(text), star = b.starText(text);
+    ui.barRule.textContent = rule || species || "";
+    if (sel) {
+      var a = playsOfEntry(sel.entryUid).filter(function (x) { return faceOf(x) === sel.faceUid; })[0];
+      var cost = num((a && a.cost_to_pay) || (faceById(sel.entryUid, sel.faceUid) || {}).cost || 0);
+      var costTxt = cost > 0 ? "Pay " + plural(cost, "card") : "Free to play";
+      ui.barCost.textContent = costTxt + (star ? " \u00b7 \u2605 " + star : "");
+    } else {
+      ui.barCost.textContent = "Moving it uses your turn";
+    }
+    // The two halves of a two-sided card, each saying where it goes.
+    var faces = sel ? entryFaces(sel.entryUid) : [];
+    var fkey = sel ? sel.entryUid + ":" + sel.faceUid + ":" + acts().length : "";
+    if (ui.barFaces.dataset.key !== fkey) {
+      ui.barFaces.dataset.key = fkey;
+      ui.barFaces.textContent = "";
+      if (faces.length > 1) {
+        faces.forEach(function (f) {
+          var fu = num(f.uid), side = SIDE_WORD[b.halfPos(fu)] || "";
+          var can = playsOfEntry(sel.entryUid).some(function (x) { return faceOf(x) === fu; });
+          var bt = el("button", "tdc-face"); bt.type = "button";
+          bt.appendChild(el("span", "tdf-name", f.name || "?"));
+          bt.appendChild(el("small", "tdf-side", can ? (side ? side + " half" : "") : "no spot now"));
+          bt.setAttribute("aria-pressed", fu === sel.faceUid ? "true" : "false");
+          if (!can) { bt.disabled = true; bt.setAttribute("aria-disabled", "true"); }
+          bt.addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (!can || fu === sel.faceUid) return;
+            if (B().paying()) { var c = $("pv-payment-cancel-btn"); if (c) c.click(); }
+            select(sel.entryUid, fu);
+          });
+          ui.barFaces.appendChild(bt);
+        });
+      }
+    }
+    ui.bar.classList.toggle("td-two", faces.length > 1);
+  }
+  // Light every Ocean the picked-up card can go on, dim the rest, and lay a
+  // tap target over each lit one: the whole Ocean is the button, because the
+  // card already says which side it goes on.
+  function paintTargets(st) {
+    var picking = st.kind === "card" || st.kind === "move" || st.kind === "staged" || st.kind === "pay";
+    var ts = picking ? targets() : [];
+    var byKey = {}; ts.forEach(function (t) { byKey[t.key] = t; });
+    var chosen = stagedKey();
+    var b = B();
+    var face = sel && b ? b.halfPos(sel.faceUid) : (mov ? "" : "");
+    var dir = DIR_OF[face] || "";
+    document.querySelectorAll("#pv-my-board .pv-ocean-hub, #pv-ocean-drop-zone").forEach(function (h) {
+      var key = h.id === "pv-ocean-drop-zone" ? "new" : "o" + num(h.dataset.oceanUid);
+      var t = byKey[key];
+      var lit = !!t && picking;
+      h.classList.toggle("td-target", lit && st.kind !== "pay");
+      h.classList.toggle("td-chosen", picking && key === chosen);
+      h.classList.toggle("td-veil", picking && !lit && st.kind !== "pay");
+      var tap = h.querySelector(":scope > .td-tap");
+      if (lit && st.kind !== "pay") {
+        if (!tap) {
+          tap = el("button", "td-tap"); tap.type = "button";
+          tap.addEventListener("click", function (e) {
+            e.stopPropagation(); e.preventDefault();
+            var tt = targets().filter(function (x) { return x.key === tap.dataset.key; })[0];
+            if (tt) pickTarget(tt);
+          });
+          h.appendChild(tap);
+        }
+        tap.dataset.key = key;
+        var where = key === "new" ? "Start a new Ocean" : (b.oceanName(t.oceanUid) || "this Ocean");
+        tap.setAttribute("aria-label", (mov ? "Move to " : "Play on ") + where);
+      } else if (tap) tap.remove();
+      // The exact spot, on the side the card's half fits.
+      h.querySelectorAll(".td-slot").forEach(function (s) { s.classList.remove("td-slot"); });
+      if (lit && sel && dir && key !== "new" && st.kind !== "pay") {
+        var slot = h.querySelector(".pv-lane-" + dir + " .pv-lane-slot");
+        if (slot) slot.classList.add("td-slot");
+      }
+    });
+  }
+  function paintPay(st) {
+    if (!ui.payBox) return;
+    var b = B(), p = st.kind === "pay" ? b.paying() : null;
+    ui.payBox.classList.toggle("on", !!p);
+    if (!p) return;
+    var fu = faceOf(p);
+    var src = b.imageFor(fu);
+    if (ui.payImg.getAttribute("src") !== src) ui.payImg.setAttribute("src", src);
+    ui.payHalf.className = "tdc-half h-" + b.halfPos(fu);
+    var cost = num(p.cost_to_pay || 0), have = b.payPicked();
+    ui.payName.textContent = p.face_name || "Card";
+    fitName(ui.payName);
+    ui.payWhere.textContent = p.kind === "play_ocean" ? "A new Ocean" : (b.oceanName(p.ocean_uid) || "your Ocean");
+    var ck = cost + ":" + have;
+    if (ui.payCoins.dataset.k !== ck) {
+      ui.payCoins.dataset.k = ck; ui.payCoins.textContent = "";
+      for (var i = 0; i < cost; i++) ui.payCoins.appendChild(el("i", i < have ? "on" : "", i < have ? "\u2713" : String(i + 1)));
+    }
+    ui.payN.textContent = have + " of " + cost + " picked";
+    // The star box. Whether the ★ fires is what you pay with.
+    var ability = b.starTextOf(p) || "";
+    var sym = String(p.required_symbol || p.star_symbol || "");
+    var symName = sym ? cap(sym) : "";
+    var t1 = "", t2 = "", mode = "none";
+    if (p.use_star) {
+      var match = b.paysForStar(p);
+      if (starOff) { mode = "skip"; t1 = "\u2605 " + (ability || "Star") + ": skipped"; t2 = "Tap to use it"; }
+      else if (match) { mode = "on"; t1 = "\u2605 " + (ability || "Star") + " is on"; t2 = "Tap to skip it"; }
+      else { mode = "off"; t1 = "\u2605 " + (ability || "Star") + " is off"; t2 = "Pay with a " + symName + " card to turn it on"; }
+    } else if (p.star_symbol || ability) {
+      mode = "none"; t1 = "\u2605 " + (ability || "Star") + " is off"; t2 = symName ? "No other " + symName + " card in your hand" : "Not on this play";
+    } else {
+      mode = "none"; t1 = "No \u2605 on this card"; t2 = "";
+    }
+    ui.payStar.className = "tdpay-star m-" + mode;
+    ui.payStar.setAttribute("aria-disabled", (mode === "on" || mode === "skip") ? "false" : "true");
+    ui.payStar.setAttribute("aria-pressed", mode === "on" ? "true" : "false");
+    ui.payStarT1.textContent = t1; ui.payStarT2.textContent = t2;
+  }
+
+  // The Menu's copies of Away and Full Screen say what the real ones say,
+  // and Full Screen is only offered where the browser can do it (an iPhone
+  // cannot: it would only ever answer "blocked").
+  function paintMenu() {
+    if (!ui || !ui.mSurf) return;
+    var surf = $("pv-surf-btn"), full = $("pv-fullscreen-btn");
+    var fsOk = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    ui.mSurf.textContent = surf ? (surf.textContent || "").trim() : "";
+    ui.mSurf.style.display = surf && surf.style.display !== "none" ? "" : "none";
+    ui.mFull.textContent = full ? (full.textContent || "").replace(/^\W+/, "").trim() : "";
+    ui.mFull.style.display = full && full.style.display !== "none" && fsOk ? "" : "none";
+  }
+
+  // ── The reef's pager ──────────────────────────────────────────────
+  function reefBox() { var t = $("pv-table"); return t ? t.getBoundingClientRect() : null; }
+  function page(dir) {
+    var t = $("pv-table"); if (!t) return;
+    var step = Math.max(120, t.clientWidth * 0.8);
+    try { t.scrollBy({ left: dir * step, behavior: "smooth" }); } catch (_) { t.scrollLeft += dir * step; }
+  }
+  function paintPager() {
+    if (!ui || !on()) return;
+    var t = $("pv-table"); if (!t) return;
+    var max = t.scrollWidth - t.clientWidth;
+    var canL = t.scrollLeft > 4, canR = t.scrollLeft < max - 4;
+    var r = t.getBoundingClientRect();
+    var nl = 0, nr = 0;
+    document.querySelectorAll("#pv-my-board .td-target").forEach(function (h) {
+      var b = h.getBoundingClientRect();
+      if (b.right <= r.left + 24) nl++;
+      else if (b.left >= r.right - 24) nr++;
+    });
+    ui.prev.classList.toggle("on", canL); ui.next.classList.toggle("on", canR);
+    ui.prev.querySelector(".tdp-n").textContent = nl ? "+" + nl : "";
+    ui.next.querySelector(".tdp-n").textContent = nr ? "+" + nr : "";
+    ui.prev.classList.toggle("has-n", !!nl); ui.next.classList.toggle("has-n", !!nr);
+  }
+  // Bring the first glowing Ocean into view when a card is picked up.
+  function revealFirstTarget() {
+    requestAnimationFrame(function () {
+      var t = $("pv-table"), h = document.querySelector("#pv-my-board .td-target");
+      if (!t || !h) return;
+      var r = t.getBoundingClientRect(), b = h.getBoundingClientRect();
+      if (b.left >= r.left && b.right <= r.right) return;
+      var x = t.scrollLeft + (b.left - r.left) - 12;
+      try { t.scrollTo({ left: Math.max(0, x), behavior: "smooth" }); } catch (_) { t.scrollLeft = x; }
+    });
+  }
+
+  // ── On and off ────────────────────────────────────────────────────
+  function setOn(td) {
+    if (!td) { sel = null; mov = null; staged = null; starOff = false; }
+    dockPieces(td);
+    fit(true);
+    if (td) sync();
+    else {
+      ["td-st-card", "td-st-pay", "td-st-mine", "td-back-on", "td-draw-now"].forEach(function (c) { root.classList.remove(c); });
+      document.querySelectorAll(".td-target,.td-veil,.td-chosen").forEach(function (h) { h.classList.remove("td-target", "td-veil", "td-chosen"); });
+      document.querySelectorAll(".td-tap").forEach(function (x) { x.remove(); });
+      document.querySelectorAll(".td-slot").forEach(function (x) { x.classList.remove("td-slot"); });
+      if (ui) { ui.bar.classList.remove("on"); if (ui.payBox) ui.payBox.classList.remove("on"); }
+      var b = B(); if (b) b.clearPreview();
+    }
+    try { var b2 = B(); if (b2) b2.rerender(); } catch (_) {}
+  }
+  window.ccOnThumbDockChange = setOn;
+
+  window.__ccThumb = {
+    on: on, sync: sync, fit: fit, handTap: handTap, boardTap: boardTap, poolTap: poolTap,
+    zoomReset: zoomReset, clear: clear,
+    // For tests: what the table is waiting on, in the words it shows.
+    state: function () { var s = stateNow(); return { kind: s.kind, title: s.title, hint: s.hint, big: s.big, sel: sel, mov: mov, staged: staged, starOff: starOff }; },
+  };
+  // The class may already be on (a reload in a match): catch up.
+  if (on()) { try { setOn(true); } catch (_) {} }
+})();

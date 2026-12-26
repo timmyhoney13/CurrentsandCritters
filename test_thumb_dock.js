@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+/* The thumb dock: a touch screen held sideways plays the whole game with two
+ * thumbs, and a mouse brings the computer table straight back.
+ *
+ * Run:  node test_thumb_dock.js            (needs Google Chrome + python3)
+ *       node test_thumb_dock.js source     (no browser, no server)
+ *
+ * 1. SOURCE. What the dock may and may not do, read off the files: it never
+ *    submits a move itself, every rule is scoped to it, and nothing it puts
+ *    on screen has an em dash or an emoji.
+ * 2. PLAY.   A real multiplayer_server.py and a real Chrome emulating an
+ *    iPhone (with its notch and home bar) and an iPad, held sideways, played
+ *    by touch: pick up a card, tap the glowing Ocean, pay, press the big
+ *    button. Then the Menu, Messages, the Pool, turning the phone upright,
+ *    and a mouse.
+ *
+ * WHY. Every one of these broke while it was being built, each time with
+ * every other test passing: the big button never turned gold (a stronger
+ * rule), Messages opened below the screen (a size the panel could not see),
+ * a long name broke mid-word, and the whole page slid 20px sideways.
+ */
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path"), http = require("http");
+const { spawn } = require("child_process");
+const ROOT = __dirname, CLIENT = path.join(ROOT, "multiplayer/client");
+const read = f => fs.readFileSync(path.join(CLIENT, f), "utf8");
+const DOCK = read("js/thumb-dock.js"), APP = read("js/preview-app.js"), HTML = read("preview.html"), CSS = read("css/preview.css"), DEV = read("js/device-select.js");
+let pass = 0, fail = 0;
+function check(name, ok, detail) { if (ok) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name + (detail !== undefined ? "  → " + String(detail).slice(0, 400) : "")); } }
+function done() { console.log(`\n${"=".repeat(42)}\nRESULT: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); }
+const code = s => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
+const strings = s => (code(s).match(/"(?:[^"\\\n]|\\.)*"/g) || []).join("\n");
+
+// ── 1. SOURCE ─────────────────────────────────────────────────────────────
+console.log("\nsource");
+const at = HTML.indexOf("/js/thumb-dock.js?v="), app = HTML.lastIndexOf("/js/preview-app.js?v=");
+check("the page loads the dock before the app", at > 0 && at < app);
+check("the dock never submits a move itself", !/submitAction|fetch\s*\(|XMLHttpRequest|\.send\s*\(/.test(code(DOCK)));
+const bridge = APP.slice(APP.indexOf("window.__ccTDBridge = {"), APP.indexOf("window.__ccTDBridge = {") + 9000);
+check("a play goes through the game's own submitAction", /submitAction\(/.test(bridge));
+check("and only if the server still offers that move", /play[\s\S]{0,900}?if \(!live\)/.test(bridge), bridge.slice(0, 120));
+check("no em dash on screen", !/\u2014/.test(strings(DOCK)));
+check("no emoji on screen", !/[\u{1F000}-\u{1FAFF}]/u.test(strings(DOCK)));
+const scopeBad = (() => {
+  const from = CSS.indexOf("/* ══ THE THUMB DOCK"), to = CSS.indexOf("/* ── THE ROTATE GATE");
+  if (from < 0 || to < from) return "the THUMB DOCK / ROTATE GATE markers are missing";
+  const blk = CSS.slice(from, to).replace(/\/\*[\s\S]*?\*\//g, "").replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "");
+  const bad = [];
+  blk.replace(/@media[^{]*\{/g, "").split("}").map(r => r.split("{")[0].trim()).filter(Boolean).forEach(sel => sel.split(/,(?![^(]*\))/).forEach(x => {
+    x = x.trim();
+    // Scoped, or one of the pieces only the dock adds (#td-*, .td-*), which
+    // are display:none without it.
+    if (!/^html\.cc-td\b/.test(x) && !/(#td-|\.td-)[\w-]+(\s*[:\w-]*)?$/.test(x)) bad.push(x);
+  }));
+  return bad.slice(0, 6).join(" | ");
+})();
+check("every dock rule is scoped to the dock", scopeBad === "", scopeBad);
+check("the sizes live on <html>, where Messages and the toasts can see them",
+  /^html\.cc-td \{[^}]*--td-Y0:/m.test(CSS) && /\(k\.indexOf\("--td-"\) === 0 \? root : g\)\.style\.setProperty/.test(DOCK));
+check("the dock is only a match, only touch, only sideways", /var td = mobile && !up;/.test(DEV) && /var mobile = inGame && !!window\.CC_IS_MOBILE;/.test(DEV));
+check("the four dialogs above #pv-game > * float again",
+  /#pv-game > #move-confirm-modal, #pv-game > #end-turn-modal \{ position: fixed;/.test(CSS) && /#pv-game > #pv-afk-modal \{ position: fixed;/.test(CSS));
+check("the page cannot slide sideways", /html\.cc-td #pv-game \{[^}]*overflow: clip;/.test(CSS));
+check("a sideways swipe on the reef scrolls it", /const canPanX = \(box\) => thumbDock\(\) && box\.scrollWidth > box\.clientWidth \+ 2;/.test(APP));
+if (process.argv[2] === "source") done();
+
+// ── 2. PLAY ───────────────────────────────────────────────────────────────
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => fs.existsSync(p));
+if (!CHROME) { console.log("\nSKIP: no Chrome found, the game was not played."); done(); }
+const GAME = 8661 + (process.pid % 30), STATIC = 8621 + (process.pid % 30), DBG = 9621 + (process.pid % 40) * 4;
+const sleep = ms => new Promise(x => setTimeout(x, ms));
+const get = u => new Promise((ok, no) => { const q = http.get(u, s => { let b = ""; s.on("data", d => b += d); s.on("end", () => ok(b)); }); q.on("error", no); q.setTimeout(4000, () => q.destroy(new Error("timeout"))); });
+async function waitFor(fn, ms, every = 250) { const t = Date.now() + ms; while (Date.now() < t) { try { const v = await fn(); if (v) return v; } catch (_) {} await sleep(every); } return null; }
+class Cdp {
+  constructor(ws) { this.ws = ws; this.id = 0; this.w = new Map(); this.errors = []; }
+  static async open(u) { const ws = new WebSocket(u), c = new Cdp(ws);
+    ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (m.method === "Runtime.exceptionThrown") c.errors.push((m.params.exceptionDetails.exception || {}).description || m.params.exceptionDetails.text); const f = c.w.get(m.id); if (f) { c.w.delete(m.id); f(m); } });
+    await new Promise((a, b) => { ws.addEventListener("open", a, { once: true }); ws.addEventListener("error", b, { once: true }); }); return c; }
+  send(method, params) { const id = ++this.id; return new Promise(a => { const t = setTimeout(() => { this.w.delete(id); a(null); }, 20000); this.w.set(id, m => { clearTimeout(t); a(m); }); this.ws.send(JSON.stringify({ id, method, params: params || {} })); }); }
+  async eval(x) { const v = await this.send("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true }); return v && v.result && v.result.result ? v.result.result.value : undefined; }
+  async json(x) { const v = await this.eval(`JSON.stringify(${x})`); return typeof v === "string" ? JSON.parse(v) : null; }
+}
+const state = fs.mkdtempSync(path.join(os.tmpdir(), "thumb-state-"));
+const HELP = `window.__t = {
+  pay(){ return window.__ccGetPayload && window.__ccGetPayload(); },
+  me(){ var p=this.pay(); return p && p.state && (p.state.players||[]).find(x=>x.index===p.viewer.seat_index); },
+  myTurn(){ var p=this.pay(); return !!(p && p.viewer && p.viewer.can_act) && !(window.__ccPendingPay && window.__ccPendingPay()); },
+  acts(){ return window.__ccLegalActions() || []; },
+  hand(){ return (this.me()||{hand:[]}).hand.map(function(e){ return Number(e.entry_uid); }); },
+  card(u){ return document.querySelector('#pv-hand .pv-hand-card[data-entry-uid="'+u+'"]'); },
+  vis(e){ if(!e) return false; var cs=getComputedStyle(e), b=e.getBoundingClientRect(); return cs.display!=="none" && cs.visibility!=="hidden" && +cs.opacity>0 && b.width>0 && b.height>0; },
+  pt(q){ var e = typeof q==="string" ? document.querySelector(q) : q; if(!e) return null; var b=e.getBoundingClientRect(); if(!b.width) return null;
+    for (var fy of [.5,.35,.65,.2,.8]) for (var fx of [.5,.3,.7,.15,.85]) { var x=b.left+b.width*fx,y=b.top+b.height*fy,h=document.elementFromPoint(x,y); if(h&&(h===e||e.contains(h))) return [x,y]; } return null; },
+  box(q){ var e=document.querySelector(q); if(!this.vis(e)) return null; var b=e.getBoundingClientRect(); return { w:Math.round(b.width), h:Math.round(b.height), on:b.left>=-1&&b.top>=-1&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1, hit:!!this.pt(e) }; },
+  st(){ return window.__ccThumb && window.__ccThumb.state(); },
+  /* Somewhere a finger can land that does nothing: the turn chip takes no taps
+     (a seat would open that player's board). */
+  calm(){ var b=document.getElementById("pv-turn-banner"), r=b&&b.getBoundingClientRect(); return r&&r.width ? [Math.round(r.left+r.width/2), Math.round(r.top+r.height/2)] : [Math.round(innerWidth/2), 12]; } };`;
+// Everything on screen in its place: nothing off the glass or under another
+// panel, buttons a thumb can hit, words that can be read, cards apart.
+const LAYOUT = `(function(){ var o=[], t=window.__t, W=innerWidth, H=innerHeight; function q(s){return document.querySelector(s);} function R(e){ return e.getBoundingClientRect(); }
+  ["#td-top","#pv-menu-btn","#pv-turn-banner","#pv-action-bar","#td-big","#pv-hand-zone","#pv-table"].forEach(function(s){ if(!t.vis(q(s))) o.push("missing "+s); });
+  ["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar","#td-big","#pv-chat-btn","#pv-help-btn","#pv-undo-btn"].forEach(function(s){ var e=q(s); if(!t.vis(e)) return; var b=R(e); if(b.left<-1||b.top<-1||b.right>W+1||b.bottom>H+1) o.push("off screen "+s); });
+  var ps=["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar"].map(q).filter(t.vis.bind(t));
+  for (var i=0;i<ps.length;i++) for (var j=i+1;j<ps.length;j++){ var a=R(ps[i]), b=R(ps[j]); if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1) o.push("overlap "+ps[i].id+" "+ps[j].id); }
+  var tb=R(q("#pv-table")); ["#pv-center-strip","#td-cardbar","#pv-payment-mode-bar"].map(q).filter(t.vis.bind(t)).forEach(function(s){ if(tb.left<R(s).right-2) o.push("reef under "+s.id); });
+  if (tb.right > R(q("#pv-action-bar")).left+2) o.push("reef under the dock");
+  ["#pv-menu-btn","#pv-chat-btn","#pv-help-btn","#pv-undo-btn","#td-back","#td-big","#pv-draw-deck"].forEach(function(s){ var b=t.box(s); if(b&&(b.w<40||b.h<34||!b.hit)) o.push("small or covered "+s+" "+b.w+"x"+b.h); });
+  document.querySelectorAll("#td-top *, #pv-action-bar *, #pv-center-strip *, #td-cardbar *, #pv-payment-mode-bar *").forEach(function(e){ if(e.id==="pv-turn-banner"||!t.vis(e)) return;
+    if(![].some.call(e.childNodes,function(n){return n.nodeType===3&&n.textContent.trim();})) return; var f=parseFloat(getComputedStyle(e).fontSize); if(f<10.5) o.push("tiny "+f+"px "+(e.id||e.className)); });
+  var xs=[].map.call(document.querySelectorAll("#pv-hand .pv-hand-card[data-entry-uid]"),function(e){var b=e.getBoundingClientRect(); return (b.left+b.right)/2;}); /* centres: a tilted card's box edge jumps at the middle of the fan */ for(var k=1;k<xs.length;k++) if(xs[k]-xs[k-1]<30){ o.push("hand cards "+Math.round(xs[k]-xs[k-1])+"px apart"); break; }
+  // Can the page slide sideways? Asked by trying it, not read off scrollWidth:
+  // the reef art behind the table is drawn 2.5% past every edge on purpose
+  // and clipped, so #pv-game measures 20px wider than a phone without ever
+  // being able to move. (It slid once, when it was overflow: hidden.)
+  var slid = [document.scrollingElement, document.body, document.getElementById("pv-game")].some(function (e) {
+    if (!e) return false; var x = e.scrollLeft; e.scrollLeft = x + 40; var moved = e.scrollLeft !== x; e.scrollLeft = x; return moved; });
+  if (slid || document.documentElement.scrollWidth > W+1) o.push("the page slides sideways");
+  /* The turn chip draws its two lines in ::before/::after with an ellipsis: measure them. */
+  var bn=q("#pv-turn-banner"), cv=document.createElement("canvas").getContext("2d"), bcs=getComputedStyle(bn), room=bn.clientWidth-parseFloat(bcs.paddingLeft)-parseFloat(bcs.paddingRight);
+  [["::before",bn.dataset.tdTitle],["::after",bn.classList.contains("td-hint-on")?bn.dataset.tdHint:""]].forEach(function(p){ if(!p[1]) return; var cs=getComputedStyle(bn,p[0]); cv.font=cs.fontStyle+" "+cs.fontWeight+" "+cs.fontSize+" "+cs.fontFamily;
+    var w=cv.measureText(p[1]).width+(parseFloat(cs.letterSpacing)||0)*p[1].length; if(w>room+1) o.push("chip line cut: "+p[1]); });
+  var sts=q("#td-seats"); if (t.vis(sts) && sts.scrollWidth > sts.clientWidth+1) o.push("players cut off: "+sts.scrollWidth+" in "+sts.clientWidth);
+  document.querySelectorAll("#td-seats .pv-seat-me-badge").forEach(function(e){ if(!t.vis(e)) return; var r=R(e), nm=e.parentElement.querySelector(".pv-seat-name");
+    if (t.vis(nm) && r.right > R(nm).left+0.5) o.push("YOU covers the name");
+    for (var a=e.parentElement; a && a!==document.body; a=a.parentElement){ var cs=getComputedStyle(a); if(cs.overflowX!=="visible"||cs.overflowY!=="visible"){ var ar=R(a); if(r.top<ar.top-0.5||r.left<ar.left-0.5||r.right>ar.right+0.5) o.push("YOU clipped"); break; } } });
+  var fl=[q("#draw-notif")].concat([].slice.call(document.querySelectorAll("#pv-toasts .pv-toast.show"))).filter(function(e){ return t.vis(e) && +getComputedStyle(e).opacity > 0; });
+  for (var m=0;m<fl.length;m++) for (var n=m+1;n<fl.length;n++){ var A=R(fl[m]), B=R(fl[n]); if(A.left<B.right-1&&B.left<A.right-1&&A.top<B.bottom-1&&B.top<A.bottom-1) o.push("two notices on top of each other"); }
+  if (t.vis(q("#pv-play-again-callout"))) o.push("the still-your-turn bubble is showing");
+  return o.join("; "); })()`;
+
+async function play(name, dev, bots) {
+  console.log(`\n${name}, ${dev.w}x${dev.h}, ${bots + 1} players`);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "thumb-")); const port = DBG + (play.n = (play.n || 0) + 1);
+  // --use-mock-keychain: a fresh profile otherwise asks the macOS keychain for
+  // its cookie key, and while the Mac is locked every request waits forever.
+  const chrome = spawn(CHROME, ["--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--use-mock-keychain", "--password-store=basic", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+  let c = null;
+  const metrics = (w, h, land) => c.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: true,
+    screenWidth: land ? dev.sw : dev.sh, screenHeight: land ? dev.sh : dev.sw, screenOrientation: { type: land ? "landscapePrimary" : "portraitPrimary", angle: land ? 90 : 0 } });
+  const touch = async (x, y) => { await c.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, radiusX: 6, radiusY: 6, id: 1 }] }); await sleep(60); await c.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(420); };
+  const tapOn = async q => { const p = await c.json(`window.__t.pt(${q})`); if (!p) return false; await touch(p[0], p[1]); return true; };
+  const calm = async () => { const p = await c.json("window.__t.calm()"); await touch(p[0], p[1]); };
+  try {
+    const t = await waitFor(async () => JSON.parse(await get(`http://127.0.0.1:${port}/json/list`)).find(x => x.type === "page"), 20000);
+    c = await Cdp.open(t.webSocketDebuggerUrl);
+    await c.send("Runtime.enable"); await c.send("Page.enable");
+    await metrics(dev.w, dev.h, true);
+    await c.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    if (dev.insets) { try { await c.send("Emulation.setSafeAreaInsetsOverride", { insets: Object.assign({ top: 0, left: 0, right: 0, bottom: 0 }, dev.insets) }); } catch (_) {} }
+    let lobby = null;
+    for (let i = 0; i < 2 && !lobby; i++) {
+      await c.send("Page.navigate", { url: `http://127.0.0.1:${STATIC}/_thumb_page.html?game_window=1` }); await sleep(2500);
+      lobby = await waitFor(() => c.eval(`(function(){ function q(s){return document.querySelector(s);} function vis(e){ return e && e.getBoundingClientRect().width>0 && getComputedStyle(e).display!=="none"; }
+        var sp=q("#cc-fs-splash"); if(sp) sp.style.display="none";
+        var l=q("#auth-stats-lobby"); if(l&&l.classList.contains("visible")) return true; var go=q("#auth-guest-go-btn"), nk=q("#auth-guest-nick"); if(vis(go)){ nk.value="Thumb"; nk.dispatchEvent(new Event("input",{bubbles:true})); go.click(); return false; }
+        var g=q("#auth-guest-btn"); if(vis(g)) g.click(); return false; })()`), 45000, 1500);
+    }
+    check("reached the lobby as a guest", !!lobby); if (!lobby) return;
+    await sleep(1000);
+    const set = (id, v) => c.eval(`(function(){var e=document.getElementById("${id}"); e.value="${v}"; e.dispatchEvent(new Event("input",{bubbles:true})); e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+    await c.eval(`document.getElementById("stats-create-btn").click()`); await sleep(900); await set("nc-total", 1); await set("nc-ai", bots);
+    await c.eval(`document.getElementById("nc-create-btn").click()`);
+    await waitFor(() => c.eval(`!!document.getElementById("wr-start-btn") && document.getElementById("wr-start-btn").getBoundingClientRect().width>0`), 20000);
+    await sleep(800); await c.eval(`document.getElementById("wr-start-btn").click()`); await sleep(1500);
+    await c.eval(HELP); await c.eval(`(function(){ var b=document.querySelector('.ai-speed-btn[data-speed="fast"]'); if(b) b.click(); })()`);
+    const turn = () => waitFor(async () => { await c.eval(HELP); return c.eval("window.__t.myTurn()"); }, 180000);
+    check("the game starts and my turn comes", !!(await turn())); await sleep(1500);
+    await calm();   // a real finger on the glass
+    check("a touch puts the thumb dock on", !!(await waitFor(() => c.eval(`document.documentElement.classList.contains("cc-td")`), 4000)));
+    check("at the screen's own size, no zooming", /user-scalable=no/.test(await c.eval(`document.querySelector('meta[name=viewport]').content`)));
+    const lay = await c.eval(LAYOUT); check("everything in its place, a thumb wide and readable", lay === "", lay);
+    let st = await c.json("window.__t.st()");
+    check("the turn says what to do, and the big button says why it waits", st && st.kind === "turn" && /draw 2/i.test(st.hint) && st.big.off, JSON.stringify(st));
+
+    // ── Play a card by touch ──
+    const A = await c.json("window.__t.acts()");
+    const a = A.filter(x => x.kind === "play_ocean" && x.cost_to_pay > 0)[0] || A.filter(x => x.kind === "play_ocean")[0] || A.filter(x => x.kind === "play_to_ocean")[0];
+    if (a) {
+      const before = await c.json("window.__t.hand()"), boardBefore = await c.eval("(window.__t.me().board||[]).length");
+      await tapOn(`window.__t.card(${a.card_uid})`); await sleep(700);
+      st = await c.json("window.__t.st()");
+      check(`picking up ${a.face_name} lights where it can go`, st && st.kind === "card" && await c.eval(`!!document.querySelector(".td-tap")`), JSON.stringify(st));
+      check("the card panel takes the Pool's place, and the name fits", await c.eval(`(function(){ var n=document.querySelector("#td-cardbar .tdc-name"); return window.__t.vis(document.getElementById("td-cardbar")) && n.scrollWidth<=n.clientWidth+1; })()`));
+      const tgt = a.kind === "play_ocean" ? `document.querySelector("#pv-ocean-drop-zone .td-tap")` : `document.querySelector('.pv-ocean-hub[data-ocean-uid="${a.ocean_uid}"] .td-tap')`;
+      await c.eval(`(function(){ var e=${tgt}, t=document.getElementById("pv-table"); if(!e) return; var r=e.getBoundingClientRect(), b=t.getBoundingClientRect(); t.scrollLeft += (r.left+r.width/2)-(b.left+b.width/2); })()`); await sleep(400);
+      check("tapping the glowing spot takes it", await tapOn(tgt)); await sleep(900);
+      st = await c.json("window.__t.st()");
+      if (st && st.kind === "pay") {
+        check("paying: the big button waits until enough are picked", st.big.off && !st.big.gold, JSON.stringify(st.big));
+        const need = await c.eval("Number(window.__ccPendingPay().cost_to_pay)");
+        for (const u of before.filter(u => u !== a.card_uid).slice(0, need)) { await tapOn(`window.__t.card(${u})`); await sleep(380); }
+        await sleep(400); st = await c.json("window.__t.st()");
+        check("then it turns gold", st && st.big.gold, JSON.stringify(st && st.big));
+        const lay2 = await c.eval(LAYOUT); check("paying, everything still in its place", lay2 === "", lay2);
+      } else check("a free card is ready to play with a gold button", st && st.kind === "staged" && st.big.gold, JSON.stringify(st));
+      await tapOn(`"#td-big"`);
+      const landed = await waitFor(async () => !(await c.json("window.__t.hand()")).includes(a.card_uid) && (await c.eval("(window.__t.me().board||[]).length")) >= boardBefore, 8000);
+      check("the big button plays it", !!landed);
+    } else console.log("  (no card to play this deal: the play checks did not apply)");
+
+    // ── The Menu, Messages, the Pool ──
+    await turn(); await sleep(1500);
+    await tapOn(`"#pv-menu-btn"`); await sleep(500);
+    const m = await c.json(`(function(){ var d=document.getElementById("pv-menu-drop"), r=d.getBoundingClientRect(); function shown(id){ var e=document.getElementById(id); return e && getComputedStyle(e).display!=="none" ? e.textContent.trim() : ""; }
+      return { open: d.classList.contains("open"), fits: r.bottom<=innerHeight+1 && r.right<=innerWidth+1 && r.left>=-1, surf: shown("td-menu-surf"), full: shown("td-menu-full"), fsOk: !!(document.fullscreenEnabled||document.webkitFullscreenEnabled), bg: getComputedStyle(d).backgroundImage }; })()`);
+    check("the Menu opens on screen, solid", m && m.open && m.fits && /gradient/.test(m.bg), JSON.stringify(m));
+    check("with Away and Full Screen in it", m && /surf/i.test(m.surf) && (m.full || !m.fsOk), JSON.stringify(m));
+    await calm();
+    check("a tap outside closes it", !(await c.eval(`document.getElementById("pv-menu-drop").classList.contains("open")`)));
+    await tapOn(`"#pv-chat-btn"`); await sleep(800);
+    const ch = await c.json(`(function(){ var p=document.getElementById("pv-chat-panel"), r=p.getBoundingClientRect(); return { open: p.classList.contains("open") && r.width>0, fits: r.left>=-1 && r.top>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1, r:[r.left,r.top,r.right,r.bottom].map(Math.round) }; })()`);
+    check("Messages opens on the screen", ch && ch.open && ch.fits, JSON.stringify(ch));
+    await tapOn(`"#pv-chat-close"`); await sleep(500);
+    if (await c.eval(`!!document.querySelector("#pv-pool-wrap .pv-pool-card")`)) {
+      const h0 = (await c.json("window.__t.hand()")).length;
+      await tapOn(`"#pv-pool-wrap .pv-pool-card"`); await sleep(900);
+      const z = await c.json(`({ open: document.getElementById("pv-zoom-modal").classList.contains("open"), go: window.__t.box("#td-zoom-go") })`);
+      check("tapping a Pool card reads it, with Draw this card to press", z && z.open && z.go && z.go.on && z.go.hit && z.go.h >= 40 && (await c.json("window.__t.hand()")).length === h0, JSON.stringify(z));
+      await tapOn(`"#pv-zoom-close"`); await sleep(500);
+    }
+    const dlg = await c.json(`[["move-confirm-modal","open"],["end-turn-modal","open"],["pv-afk-modal","open"]].map(function(p){ var e=document.getElementById(p[0]); e.classList.add(p[1]); var r=e.getBoundingClientRect(), f=getComputedStyle(e).position; e.classList.remove(p[1]); return f==="fixed" && r.width>=innerWidth-1 && r.height>=innerHeight-1 ? "" : p[0]+" "+f; }).filter(Boolean).join(", ")`);
+    check("a dialog covers the table, not squeezed into it", dlg === "", dlg);
+    check("no JavaScript error the whole way", c.errors.length === 0, c.errors[0]);
+
+    if (dev.phone) {
+      // Upright: the table is covered and asks to be turned. Back: it returns.
+      await metrics(dev.h + 50, dev.w, false);
+      check("held upright, it asks to be turned", !!(await waitFor(() => c.eval(`(function(){ var g=document.getElementById("cc-rotate-gate"); return !!g && getComputedStyle(g).display!=="none"; })()`), 5000)));
+      await metrics(dev.w, dev.h, true);
+      check("turned back, the dock returns", !!(await waitFor(() => c.eval(`document.documentElement.classList.contains("cc-td") && getComputedStyle(document.getElementById("cc-rotate-gate")).display==="none"`), 5000)));
+      // A mouse: the computer table, at once. A finger again: the dock.
+      await sleep(1500);   // past the synthetic mouse events a touch leaves behind
+      await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300, y: 150 }); await sleep(40);
+      await c.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 314, y: 158 });
+      check("a mouse that moves brings the computer table back", !!(await waitFor(() => c.eval(`!document.documentElement.classList.contains("cc-td") && window.CC_DEVICE==="computer"`), 4000)));
+      await calm();
+      check("and a touch brings the dock back", !!(await waitFor(() => c.eval(`document.documentElement.classList.contains("cc-td")`), 4000)));
+      const lay3 = await c.eval(LAYOUT); check("everything back in its place", lay3 === "", lay3);
+    }
+  } finally { try { chrome.kill("SIGKILL"); } catch (_) {} await sleep(400); try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) {} }
+}
+const server = spawn("python3", [path.join(ROOT, "multiplayer_server.py"), "--port", String(GAME)], { cwd: ROOT, stdio: "ignore",
+  env: Object.assign({}, process.env, { FISH_ROOM_STATE_DIR: state, FISH_GAMES_HISTORY_DIR: state, FISH_COMPETITIVE_GAMES_DIR: state, FISH_STATS_PATH: path.join(state, "s.json") }) });
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".woff2": "font/woff2" };
+const MEM = {};   // the page and the app pointed at the local server, never written to disk
+const web = http.createServer((q, s) => { const rel = decodeURIComponent(q.url.split("?")[0]).replace(/^\/+/, "");
+  if (MEM[rel]) { s.writeHead(200, { "Content-Type": MIME[path.extname(rel)] }); s.end(MEM[rel]); return; }
+  const base = /^(horizontal|vertical|oceans)_cards\//.test(rel) ? ROOT : CLIENT; const f = path.join(base, rel);
+  if (!f.startsWith(base) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); s.end(); return; }
+  s.writeHead(200, { "Content-Type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream" }); fs.createReadStream(f).pipe(s); }).listen(STATIC);
+function cleanup() { try { server.kill("SIGTERM"); } catch (_) {} try { web.close(); } catch (_) {} try { fs.rmSync(state, { recursive: true, force: true }); } catch (_) {} }
+process.on("exit", cleanup); ["SIGINT", "SIGTERM", "SIGALRM"].forEach(g => process.on(g, () => process.exit(1)));
+(async () => {
+  const patched = APP.replace(/window\.__FISH_API_BASE__\s*=\s*"[^"]*";/, `window.__FISH_API_BASE__ = "http://127.0.0.1:${GAME}";`);
+  check("the app could be pointed at a local server", patched !== APP);
+  MEM["_thumb_app.js"] = patched;
+  MEM["_thumb_page.html"] = HTML.replace(/\/js\/preview-app\.js\?[^"]*/g, "/_thumb_app.js");
+  check("the game server came up", !!(await waitFor(async () => /"ok"\s*:\s*true/.test(await get(`http://127.0.0.1:${GAME}/api/health`)), 60000)));
+  await play("iPhone 15 in Safari, sideways", { w: 852, h: 342, sw: 852, sh: 393, phone: true, insets: { left: 59, right: 59, bottom: 21 } }, 3);
+  await play("iPad Air in Safari, sideways", { w: 1180, h: 770, sw: 1180, sh: 820, insets: { bottom: 20 } }, 5);
+  done();
+})().catch(e => { console.error(e); process.exit(1); });

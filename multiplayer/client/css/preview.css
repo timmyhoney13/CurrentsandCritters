@@ -1404,6 +1404,14 @@
     }
     /* All immediate children of #pv-game must render above the bg layers */
     #pv-game > * { position: relative; z-index: 1; }
+    /* The guard the Help modal and the Rule Book already carry, for the four
+       overlays declared ABOVE this line: the rule just above (same strength,
+       later) turned them back into rows of the game column, so an open one
+       was squeezed into the table (the away dialog 487px tall on a 342px
+       phone) instead of covering it. */
+    #pv-game > #move-confirm-modal, #pv-game > #end-turn-modal { position: fixed; z-index: 9200; }
+    #pv-game > #pv-afk-modal { position: fixed; z-index: 9100; }
+    #pv-game > #pv-welcome-back-toast { position: fixed; z-index: 8500; }
 
     /* ── NOTICE BAR ─────────────────────────────────────────────── */
     #pv-notice {
@@ -18433,4 +18441,935 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .cc-purchase-ack { backdrop-filter: none; }
+}
+
+/* Every touch layout, the thumb dock and the old mobile table alike.
+   The coin on each card while you pay is a MARK on a touchscreen, not a
+   button: the whole card already chooses it, and a touchscreen slides a tap
+   onto a small button nearby (the next card's coin). With ten cards a touch
+   on one card was delivered to the next one's coin and paid with the wrong
+   card. The other half of the fix is _handAimPoint() in preview-app.js. */
+body.cc-device-mobile #pv-hand .pv-hand-card .pv-pay-discard-btn,
+body.cc-device-mobile #pv-hand.payment-active .pv-hand-card .pv-pay-discard-btn { pointer-events: none !important; }
+
+/* ══ THE THUMB DOCK ═════════════════════════════════════════════════════
+   The table for a touch screen held sideways: a phone, an iPad, any tablet,
+   a touch laptop being tapped. <html> wears .cc-td only in a match, only
+   after a real touch (device-select.js: move a mouse and the computer table
+   is back at once), and only held the long way. Nothing in this block can
+   reach the computer table: every rule starts html.cc-td, and the pieces
+   js/thumb-dock.js adds are display:none without it.
+
+     ┌ Menu ─ what to do now ─────────────────────── players ┐
+     │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages│
+     │      │                                         │ Strategy│
+     │ Deck │   your hand                             │ Undo    │
+     │      │                                         │ [ BIG ] │
+     └──────┴─────────────────────────────────────────┴─────────┘
+
+   Drawn at the screen's own size, so 44px here is 44 points on the glass.
+   thumb-dock.js measures the screen and sets the --td-* sizes on <html>
+   (Messages, the toasts and the draw notice live outside #pv-game) and the
+   card sizes on #pv-game; the numbers below are an iPhone held sideways, for
+   the instant before it has. The safe areas (a notch, the home bar) are padded
+   out with env(), which viewport-fit=cover makes real.
+
+   Colour follows the table: shell cream panels on the reef art, navy words,
+   and gold only for the one thing the turn is waiting on. */
+#pv-game > #td-top, #pv-game > #td-cardbar, #pv-game > .td-pager,
+#pv-action-bar > #td-big, #pv-action-bar > #td-back, #pv-payment-mode-bar #td-pay, #td-zoom-go { display: none; }
+
+/* The sizes live on the page root, not on #pv-game: Messages, the toasts,
+   the draw notice and the menus sit OUTSIDE the game box, and a variable
+   they cannot see silently becomes "auto" (Messages opened below the screen). */
+html.cc-td {
+  --td-sl: env(safe-area-inset-left, 0px);
+  --td-sr: env(safe-area-inset-right, 0px);
+  --td-sb: env(safe-area-inset-bottom, 0px);
+  --td-st: env(safe-area-inset-top, 0px);
+  --td-top: 44px; --td-tray: 134px; --td-dock: 88px; --td-btn: 40px; --td-big: 74px;
+  --td-pool-w: 58px; --td-pool-h: 81px; --td-hand-h: 98px;
+  --td-fs: 13px; --td-fs-s: 11.5px; --td-fs-l: 15px; --td-seats-w: 0px;
+  --td-L: calc(var(--td-sl) + 6px);
+  --td-R: calc(var(--td-sr) + 6px);
+  --td-Y0: calc(var(--td-st) + var(--td-top));
+  --td-C0: calc(var(--td-L) + var(--td-tray) + 6px);
+  --td-C1: calc(var(--td-R) + var(--td-dock) + 6px);
+  --td-panel: linear-gradient(176deg, rgba(254,245,230,.96) 0%, rgba(243,228,203,.95) 100%);
+  --td-panel-edge: 1px solid rgba(200,147,32,.38);
+  --td-panel-lift: 0 6px 18px rgba(8,30,55,.20), inset 0 1px 0 rgba(255,255,255,.7);
+}
+html.cc-td #pv-game {
+  /* The fan's tilted end cards paint ~20px past the hand's box, which made
+     the page 20px wider than the screen: any scrollIntoView could then slide
+     the whole table sideways under the fixed panels. Clip, never scroll
+     (hidden first, for a Safari too old for clip). The clip edge is the
+     padding box, the whole screen, so no card is cut. */
+  overflow: hidden; overflow: clip;
+  height: 100vh !important; height: 100dvh !important;
+  padding: var(--td-Y0) var(--td-C1) 0 var(--td-C0);
+  box-sizing: border-box;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A long press on a card is not a request to save the picture. */
+html.cc-td #pv-table, html.cc-td #pv-hand-zone, html.cc-td #pv-action-bar,
+html.cc-td #td-top, html.cc-td #td-cardbar, html.cc-td #pv-payment-mode-bar, html.cc-td #pv-center-strip {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+html.cc-td, html.cc-td body { overscroll-behavior: none; }
+html.cc-td body { overflow: hidden; overflow: clip; }
+
+/* ── The rows the top bar and the tray replace ─────────────────────── */
+html.cc-td #pv-notice,
+html.cc-td #pv-guide-bar,
+html.cc-td #pv-pool-pick-hint,
+html.cc-td #pv-discard-banner,
+html.cc-td #pv-board-scroll-dock,
+html.cc-td #bs-ctrl { display: none !important; }
+
+/* ── 1. The top bar: Menu, what to do now, the players ─────────────── */
+html.cc-td #pv-game > #td-top {
+  display: flex; align-items: center; gap: 8px;
+  position: fixed; z-index: 100; top: 0; left: 0; right: 0;
+  height: var(--td-Y0); box-sizing: border-box;
+  padding: var(--td-st) var(--td-R) 0 var(--td-L);
+  background: linear-gradient(90deg, rgba(254,245,230,.97) 0%, rgba(226,241,247,.97) 50%, rgba(254,245,230,.97) 100%);
+  border-bottom: 1px solid rgba(95,179,214,.45);
+  box-shadow: 0 2px 10px rgba(21,50,92,.12);
+}
+html.cc-td #td-top .pv-menu-wrap { flex: 0 0 auto; margin: 0; position: static; }
+/* The Menu's dismiss tap lands here and nowhere else (thumb-dock.js). It sits
+   inside the top bar's layer, under the Menu (9000) and over the table. */
+#td-scrim { display: none; }
+html.cc-td.td-menu-open #td-scrim {
+  display: block; position: fixed; inset: 0; z-index: 8990;
+  background: transparent; -webkit-tap-highlight-color: transparent; touch-action: none;
+}
+html.cc-td #pv-menu-btn {
+  height: calc(var(--td-top) - 6px); min-height: 0; min-width: 0;
+  padding: 0 14px; margin: 0; border-radius: 999px; box-sizing: border-box;
+  font-size: var(--td-fs); font-weight: 800; line-height: 1; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px;
+}
+html.cc-td #pv-menu-drop {
+  position: fixed; top: calc(var(--td-Y0) + 4px); left: var(--td-L); right: auto;
+  max-height: calc(100vh - var(--td-Y0) - 14px);
+  max-height: calc(100dvh - var(--td-Y0) - 14px);
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+html.cc-td #pv-menu-drop > * { flex-shrink: 0; }
+/* Solid, so the Pool never shows through it, and phone-sized: rows a thumb
+   can hit, words that do not shout. */
+html.cc-td #pv-menu-drop {
+  background: linear-gradient(176deg, #fef5e6 0%, #f3e4cb 100%);
+  border: 1px solid rgba(200,147,32,.45); box-shadow: 0 10px 28px rgba(8,30,55,.28);
+  min-width: 0; width: min(272px, calc(100vw - var(--td-L) - var(--td-R))); box-sizing: border-box;
+  padding: 6px 0; z-index: 9000;
+}
+html.cc-td #pv-menu-drop .pv-menu-item {
+  min-height: 42px; font-size: 14.5px; font-weight: 700; padding: 8px 16px;
+  display: flex; align-items: center; box-sizing: border-box; color: var(--cr-navy);
+}
+html.cc-td #pv-menu-drop .pv-menu-item:active { background: rgba(95,179,214,.18); }
+html.cc-td #pv-menu-scores-list { font-size: 13px; line-height: 1.6; padding: 2px 16px 6px; }
+html.cc-td #pv-menu-drop .pv-menu-label { font-size: 11.5px; }
+html.cc-td #pv-menu-drop .ai-speed-btn { min-height: 40px; }
+
+/* The two boxes the Menu opens that are taller than a phone on its side:
+   Settings and the Score Breakdown. Each scrolls inside itself, and on the
+   dock each has a round close button that stays in its top corner while it
+   scrolls (Settings's is added by thumb-dock.js). Both boxes start at their
+   own top edge, with the space above the title moved onto the close
+   button, so "stays in the corner" means the same in every browser. */
+#td-settings-x { display: none; }
+html.cc-td #settings-modal { padding: 10px; }
+html.cc-td #settings-modal .modal-box {
+  max-height: 100%; padding-top: 0; padding-bottom: 16px; box-sizing: border-box;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+html.cc-td #td-settings-x,
+html.cc-td #pv-score-close {
+  display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  position: sticky; top: 10px; z-index: 3;
+  width: 40px; height: 40px; padding: 0; box-sizing: border-box;
+  border-radius: 50%; border: 1.5px solid rgba(140,200,240,.75);
+  background: rgba(255,255,255,.92); color: #2a5888;
+  font: 700 17px/1 "Nunito", sans-serif; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(8,50,130,.16);
+  -webkit-tap-highlight-color: transparent;
+}
+html.cc-td #td-settings-x:active,
+html.cc-td #pv-score-close:active { background: #fff; }
+/* In Settings's column the 12px gap follows it: 10 + 40 - 44 + 12 puts the
+   title 18px down, level with the button. */
+html.cc-td #td-settings-x { margin: 10px -10px -44px auto; }
+html.cc-td #pv-score-modal .pv-modal-box {
+  max-height: calc(100% - 20px); padding-top: 0; box-sizing: border-box;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+html.cc-td #pv-score-close { margin: 10px -12px -30px auto; }
+html.cc-td #pv-score-modal .sb-you { font-size: 10.5px; }
+/* The Rule Book's contents numbers, at the size the rest of the dock's words
+   keep (here only: the same book is printed, and print is not touched). */
+html.cc-td .rb-toc-n { font-size: 11px; }
+
+/* The Game Summary on a phone on its side. It is a page that scrolls, made
+   for a computer: its title alone took a third of an iPhone's height and
+   Play Again sat three screens down. The dock keeps the header short, the
+   words at phone size, and pins the first row of buttons (Play Again, Back
+   to Lobby, Leaderboard, and Create an Account for a guest) to a bar along
+   the bottom, so the next step is always one tap away. */
+/* As tall as what is in it (a flex child squeezed to the screen's height
+   let its contents spill past its bottom padding, the room the bar needs). */
+html.cc-td #gs-wrap {
+  flex: 0 0 auto; min-height: 0; gap: 10px;
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(78px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+html.cc-td #gs-header { padding-top: 0; }
+html.cc-td #gs-game-title { font-size: 24px; letter-spacing: 2px; margin: 2px 0 8px; }
+html.cc-td .gs-meta-item { padding: 6px 14px; min-width: 0; }
+html.cc-td .gs-meta-val { font-size: 15px; margin-top: 1px; }
+html.cc-td .gs-meta-val.gs-big { font-size: 17px; }
+html.cc-td .gs-meta-label,
+html.cc-td .gs-st-env,
+html.cc-td .gs-feat-label,
+html.cc-td .gs-ch-type,
+html.cc-td .gs-strat-row-tier,
+html.cc-td #gs-level-badge .gs-lbl,
+html.cc-td #gs-xp-gain-badge .gs-xp-label,
+html.cc-td .gs-sc-label,
+html.cc-td .gs-sc-xp,
+html.cc-td .gs-rw-desc,
+html.cc-td .gs-xp-mk { font-size: 11px; }
+/* The XP bar's in-between marks ran together on a phone ("03875113150150"):
+   where it starts and where the next level is say enough. Beside the
+   placement table, in half a phone, the bar itself was a dot: the table
+   goes under it, and the two badges either side of it come down a size. */
+html.cc-td .gs-xp-mk:not(#gs-xp-mk0):not(#gs-xp-goal) { display: none; }
+html.cc-td #gs-xp-row { flex-wrap: wrap; }
+html.cc-td #gs-xp-section, html.cc-td #gs-placement-table { flex: 1 1 100%; }
+html.cc-td #gs-xp-bar-row { gap: 10px; }
+html.cc-td #gs-level-badge, html.cc-td #gs-xp-gain-badge { padding: 6px 10px; border-radius: 13px; }
+html.cc-td #gs-level-badge .gs-num, html.cc-td #gs-xp-gain-badge .gs-xp-num { font-size: 26px; }
+/* A match stat's "+15 XP" pinned to the card's corner sat on the winner's
+   name in a phone-width card: it goes under the name instead. */
+html.cc-td .gs-sc-xp { position: static; display: inline-block; margin-top: 6px; }
+/* Standings as tall as its rows. Stretched to the height of the column
+   beside it, it was a screen or more of empty white card to scroll past. */
+html.cc-td #gs-standings { flex: 0 0 auto; }
+html.cc-td #gs-again-status + #gs-btn-row {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  flex-wrap: nowrap; gap: 8px;
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: linear-gradient(176deg, #fef5e6, #f3e4cb);
+  border-top: 1px solid rgba(200,147,32,.35); box-shadow: 0 -6px 18px rgba(21,50,92,.12);
+}
+html.cc-td #gs-again-status + #gs-btn-row .gs-btn {
+  flex: 1 1 0; min-width: 0; height: 50px; padding: 4px 10px; border-radius: 14px;
+  font-size: 15px; line-height: 1.15;
+}
+html.cc-td #gs-again-status + #gs-btn-row .gs-btn-signup { flex: 1.5 1 0; }
+/* "2/3 ready to play again", or what a rematch is still waiting for, rides
+   on top of the bar (8 + 50 + 8 px) beside the button it is about. */
+html.cc-td #gs-again-status.show {
+  position: fixed; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 5;
+  margin: 0; padding: 6px 12px 2px; font-size: 13px;
+  background: #fef5e6; border-top: 1px solid rgba(200,147,32,.35);
+  box-shadow: 0 -6px 18px rgba(21,50,92,.12);
+}
+html.cc-td #gs-again-status.show + #gs-btn-row { border-top-color: transparent; box-shadow: none; }
+html.cc-td #gs-wrap:has(#gs-again-status.show) { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
+/* A finger leaves :hover behind: no lift that stays up. */
+html.cc-td .gs-btn:hover { transform: none; }
+
+/* The turn chip: the banner, reworded by thumb-dock.js into a title and
+   what you can do now (data-td-title / data-td-hint), with a dot that is
+   gold on your turn. */
+html.cc-td #td-top #pv-turn-banner {
+  position: relative; z-index: auto; flex: 1 1 0; min-width: 0; width: auto;
+  height: calc(var(--td-top) - 10px); box-sizing: border-box; margin: 0; inset: auto;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px;
+  padding: 0 14px 0 30px; border-radius: 999px;
+  background: rgba(255,255,255,.92) radial-gradient(circle at 15px 50%, #9db7cc 0 5px, transparent 5.5px) no-repeat !important;
+  border: 1px solid rgba(95,179,214,.5) !important; box-shadow: none !important;
+  font-size: 0 !important; color: transparent !important; letter-spacing: 0 !important;
+  text-shadow: none !important; animation: none !important; transform: none !important;
+  white-space: nowrap; overflow: hidden; pointer-events: none;
+}
+html.cc-td #td-top #pv-turn-banner.my-turn {
+  background: rgba(255,255,255,.95) radial-gradient(circle at 15px 50%, #e8b34a 0 5.5px, rgba(232,179,74,.28) 6px 9px, transparent 9.5px) no-repeat !important;
+  border-color: rgba(200,147,32,.6) !important;
+}
+/* The computer table fades its banner out on other players' turns; the
+   chip says whose turn it is instead, or the top bar has a hole in it for
+   most of the game. */
+html.cc-td #td-top #pv-turn-banner.their-turn { opacity: 1; }
+html.cc-td #td-top #pv-turn-banner::before,
+html.cc-td #td-top #pv-turn-banner::after {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html.cc-td #td-top #pv-turn-banner::before {
+  content: attr(data-td-title);
+  font: 900 var(--td-fs)/1.15 "Cinzel", serif; letter-spacing: .4px; color: var(--cr-navy);
+}
+html.cc-td #td-top #pv-turn-banner::after {
+  content: attr(data-td-hint);
+  font: 700 var(--td-fs-s)/1.2 "Nunito", sans-serif; color: #3d5f86;
+}
+html.cc-td #td-top #pv-turn-banner:not(.td-hint-on)::after { display: none; }
+
+/* The players: one chip each, face, name, score. Fewer words as the table
+   fills up (thumb-dock.js picks .td-compact / .td-tiny to fit). */
+html.cc-td #td-seats {
+  flex: 0 1 auto; min-width: 0; height: 100%;
+  display: flex; align-items: center; gap: 4px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain;
+}
+html.cc-td #td-seats::-webkit-scrollbar { display: none; }
+html.cc-td #td-seats .pv-seat-cluster {
+  display: flex; flex-direction: row; align-items: center; gap: 4px;
+  margin: 0; padding: 0; background: none; border: 0; box-shadow: none; border-radius: 0;
+  position: static; z-index: auto; flex: 0 0 auto;
+  /* The strip scrolls, not each group: a group that clips (the phone rule
+     at max-width 1180px) cut the top off YOU and the side off a points badge. */
+  overflow: visible;
+}
+html.cc-td #td-seats .pv-seat-cluster:not(:has(.pv-seat:not(.pv-seat-empty))) { display: none; }
+html.cc-td #td-seats .pv-seat.pv-seat-empty { display: none; }
+html.cc-td #td-seats .pv-seat {
+  display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto;
+  column-gap: 6px; row-gap: 0; align-items: center; justify-items: start;
+  width: auto; min-width: 0; height: calc(var(--td-top) - 10px); box-sizing: border-box;
+  padding: 2px 10px 2px 3px; margin: 0; gap: 0;
+  border-radius: 999px; background: rgba(255,255,255,.9);
+  border: 1px solid rgba(95,179,214,.45); box-shadow: none; position: relative; flex: 0 0 auto;
+}
+html.cc-td #td-seats .pv-seat-avbox { grid-column: 1; grid-row: 1 / 3; margin: 0; }
+html.cc-td #td-seats .pv-seat-avatar-wrap { width: calc(var(--td-top) - 16px); height: calc(var(--td-top) - 16px); }
+html.cc-td #td-seats .pv-seat-name {
+  grid-column: 2; grid-row: 1; margin: 0; max-width: 84px; min-width: 0;
+  font-size: var(--td-fs-s); line-height: 1.1; justify-content: flex-start; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html.cc-td #td-seats .pv-seat-score {
+  grid-column: 2; grid-row: 2; margin: 0; padding: 0; background: none; border: 0;
+  font-size: calc(var(--td-fs-s) - .5px); line-height: 1.15; white-space: nowrap;
+}
+html.cc-td #td-seats .pv-seat-plabel,
+html.cc-td #td-seats .wr-grade-badge,
+html.cc-td #td-seats .pv-seat-grade,
+html.cc-td #td-seats .pv-seat-device { display: none !important; }
+/* YOU hangs over the face from the pill's own corner. Centred on a 25 px
+   face it ran 3 px into the name; hung from the face's right edge it stuck
+   out past the pill on a small phone, and the first pill's was cut off by
+   the strip. From the corner, with 3px between your face and your name, it
+   clears the name on every phone (27px of tag, 27px of face and padding). */
+html.cc-td #td-seats .pv-seat-me-badge {
+  top: -4px; left: 0; transform: none;
+  font-size: 10.5px; padding: 0 2.5px; letter-spacing: .1px; line-height: 1.25;
+}
+html.cc-td #td-seats .pv-seat:has(.pv-seat-me-badge) { column-gap: 3px; }
+/* A seat's own tags sit IN the pill on the dock, after the name, instead of
+   hanging over it: AWAY (Surf's Up), Draw 2 Cards on an idle player's turn,
+   and Kicked out. Hung over a pill this short they covered the name (AWAY
+   centred on yours hid it), the Draw 2 button sat on the score, and the
+   strip, which scrolls sideways, cuts off whatever hangs below it. */
+html.cc-td #td-seats .pv-seat-away-badge,
+html.cc-td #td-seats .pv-seat-draw2-btn,
+html.cc-td #td-seats .pv-seat-kicked::before {
+  position: static; transform: none; grid-column: 3; grid-row: 1 / 3; align-self: center;
+  margin: 0; font-size: 10.5px; line-height: 1.2; letter-spacing: .3px; white-space: nowrap;
+}
+html.cc-td #td-seats .pv-seat-away-badge { padding: 2px 6px; box-shadow: none; }
+html.cc-td #td-seats .pv-seat-draw2-btn {
+  display: flex; align-items: center; height: calc(var(--td-top) - 18px); min-height: 26px;
+  padding: 0 10px; font-size: 11.5px; box-sizing: border-box;
+  animation: td-draw2-pulse 2.6s ease-in-out infinite;
+}
+/* A finger leaves :hover behind on a phone: the computer's lift would
+   throw the button half its width to the left. */
+html.cc-td #td-seats .pv-seat-draw2-btn:hover { transform: none; }
+@keyframes td-draw2-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(216,56,56,.45); }
+  50%      { box-shadow: 0 0 0 3px rgba(216,56,56,.3); }
+}
+/* The stamp across the face is 8px on a 25px face: the dock says it in the
+   pill instead, where it can be read. */
+html.cc-td #td-seats .pv-seat-kicked-badge { display: none; }
+html.cc-td #td-seats .pv-seat-kicked::before {
+  content: "Kicked out"; padding: 2px 6px; border-radius: 8px;
+  background: rgba(122,22,28,.95); color: #ffe1e1; border: 1px solid rgba(255,175,175,.75);
+  font-family: "Nunito", sans-serif; font-weight: 900;
+}
+html.cc-td #td-seats.td-tiny .pv-seat-away-badge,
+html.cc-td #td-seats.td-tiny .pv-seat-draw2-btn,
+html.cc-td #td-seats.td-tiny .pv-seat-kicked::before { grid-column: 2; grid-row: 1; }
+/* With only faces showing, the score is a badge on the pill's corner: the
+   tag stops short of it. */
+html.cc-td #td-seats.td-tiny .pv-seat:has(.pv-seat-away-badge, .pv-seat-draw2-btn),
+html.cc-td #td-seats.td-tiny .pv-seat.pv-seat-kicked { grid-template-columns: auto auto; column-gap: 3px; padding-right: 16px; }
+/* There, the two long tags take two short lines ("Draw 2 / Cards"), so a
+   table with several of them still leaves the turn chip its words. */
+html.cc-td #td-seats.td-tiny .pv-seat-draw2-btn {
+  white-space: normal; max-width: 5.4em; line-height: 1.05; text-align: center; justify-content: center; padding: 0 8px;
+}
+html.cc-td #td-seats.td-tiny .pv-seat-kicked::before {
+  white-space: normal; max-width: 5.8em; line-height: 1.05; text-align: center; box-sizing: border-box;
+}
+html.cc-td #td-seats .pv-seat.active-turn {
+  border-color: #c89320; box-shadow: 0 0 0 2px rgba(232,179,74,.55);
+  background: linear-gradient(180deg, #fff8ea, #fbecc8);
+}
+html.cc-td #td-seats .pv-seat.active-turn .pv-seat-score { padding: 0; color: #b8791a; background: none; box-shadow: none; }
+html.cc-td #td-seats .pv-seat.active-turn .pv-seat-score::before { color: inherit; }
+html.cc-td #td-seats.td-compact .pv-seat-name { display: none; }
+html.cc-td #td-seats.td-compact .pv-seat { padding-right: 8px; }
+html.cc-td #td-seats.td-tiny .pv-seat-name,
+html.cc-td #td-seats.td-tiny .pv-seat-score { display: none; }
+html.cc-td #td-seats.td-tiny .pv-seat { padding: 2px; grid-template-columns: auto; }
+html.cc-td #td-seats.td-tiny { padding-right: 4px; }
+html.cc-td #td-seats.td-tiny .pv-seat[data-td-pts]:not([data-td-pts=""])::after {
+  content: attr(data-td-pts); position: absolute; right: -4px; bottom: -3px; z-index: 2;
+  min-width: 18px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px;
+  background: #fff; border: 1px solid rgba(200,147,32,.75); color: #8a5c00;
+  font: 900 10.5px/14px "Nunito", sans-serif; text-align: center; pointer-events: none;
+}
+
+/* ── 2. The Pool and the Deck: a tray on the left ──────────────────── */
+html.cc-td #pv-center-strip {
+  position: fixed; z-index: 5;
+  left: var(--td-L); top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px);
+  width: var(--td-tray); box-sizing: border-box; margin: 0;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px;
+  padding: 6px;
+  background: var(--td-panel); border: var(--td-panel-edge); border-radius: 16px; box-shadow: var(--td-panel-lift);
+}
+html.cc-td #pv-center-strip > .pv-action-divider { display: none; }
+html.cc-td #pv-pool-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; margin: 0; }
+html.cc-td #pv-pool-area > .pv-section-label {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  margin: 0; padding: 0 2px; font-size: var(--td-fs-s); letter-spacing: 1px;
+}
+html.cc-td #pv-pool-expand-btn {
+  min-height: 30px; min-width: 0; margin: 0; padding: 0 10px; border-radius: 999px;
+  font-size: calc(var(--td-fs-s) - .5px); letter-spacing: .3px;
+}
+html.cc-td #pv-pool-wrap {
+  flex: 1 1 auto; min-height: 0; max-height: none;
+  display: grid; grid-template-columns: repeat(2, var(--td-pool-w)); grid-auto-rows: var(--td-pool-h);
+  gap: 6px; justify-content: center; align-content: start;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none;
+  padding: 1px 0 2px;
+}
+html.cc-td #pv-pool-wrap::-webkit-scrollbar { display: none; }
+html.cc-td #pv-pool-wrap > :not(.pv-pool-card) {
+  grid-column: 1 / -1; text-align: center; padding: 10px 2px;
+  font-size: var(--td-fs-s) !important; color: #3d5f86 !important;
+}
+html.cc-td .pv-pool-card { width: var(--td-pool-w); height: var(--td-pool-h); border-radius: 7px; }
+/* The Deck: one wide button with the pile on it. */
+html.cc-td .pv-deck-pile {
+  flex: 0 0 auto; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px;
+  min-height: calc(var(--td-pool-h) * .7 + 12px); padding: 6px 8px; box-sizing: border-box;
+  border-radius: 12px; background: rgba(255,255,255,.72); border: 1px solid rgba(95,179,214,.5);
+}
+html.cc-td .pv-deck-pile .pv-deck-tip { display: none !important; }
+html.cc-td .pv-deck-pile .pv-section-label {
+  order: 2; margin: 0; font-size: var(--td-fs); letter-spacing: 1px; text-align: left;
+}
+html.cc-td .pv-deck-stack { order: 1; width: calc(var(--td-pool-w) * .7); height: calc(var(--td-pool-h) * .7); flex: 0 0 auto; }
+html.cc-td #pv-deck-num {
+  order: 3; font-size: var(--td-fs-s); line-height: 1.15; text-align: left; margin: 0;
+  position: absolute; left: calc(var(--td-pool-w) * .7 + 16px); bottom: 8px;
+}
+html.cc-td .pv-deck-pile .pv-section-label { position: absolute; left: calc(var(--td-pool-w) * .7 + 16px); top: 9px; }
+/* Gold when drawing is the thing the turn is waiting on (the second card). */
+html.cc-td.td-draw-now .pv-deck-pile {
+  border-color: #c89320; background: linear-gradient(140deg, #fff3d6, #f6dc9a);
+  box-shadow: 0 0 0 2px rgba(232,179,74,.55);
+}
+/* While a card is picked up or paid for, its panel stands here instead. */
+html.cc-td.td-st-card #pv-center-strip,
+html.cc-td.td-st-pay #pv-center-strip { visibility: hidden; }
+
+/* ── 3. Your Oceans: one row, paged sideways ───────────────────────── */
+html.cc-td #pv-table {
+  flex: 1 1 auto; min-height: 0; margin: 6px 0 0;
+  overflow-x: auto; overflow-y: auto; overscroll-behavior: contain;
+  scroll-snap-type: x proximity; scroll-padding: 0 12px;
+  scrollbar-width: none; border-radius: 14px;
+}
+html.cc-td #pv-table::-webkit-scrollbar { display: none; }
+html.cc-td #pv-table-inner {
+  display: flex; align-items: center; justify-content: flex-start;
+  width: max-content; min-width: 100%; min-height: 100%;
+  padding: 4px 10px; gap: 0; box-sizing: border-box; zoom: 1 !important;
+}
+html.cc-td #pv-my-board {
+  flex: 0 0 auto; margin: 0 auto; padding: 0;
+  flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+}
+html.cc-td #pv-ocean-row { flex-wrap: nowrap; width: auto; gap: 10px; flex: 0 0 auto; align-items: center; }
+html.cc-td .pv-ocean-hub { position: relative; flex: 0 0 auto; scroll-snap-align: start; padding: 6px; }
+html.cc-td #pv-ocean-drop-zone {
+  order: 2; position: relative; flex: 0 0 auto; align-self: center;
+  width: calc(var(--ocean-w) + 26px); min-height: calc(var(--ocean-h) * .8); padding: 10px 8px; box-sizing: border-box;
+}
+html.cc-td #pv-ocean-drop-zone .ocean-drop-head { font-size: var(--td-fs); line-height: 1.15; }
+html.cc-td #pv-ocean-drop-zone .ocean-drop-sub { font-size: var(--td-fs-s); }
+html.cc-td #pv-ocean-drop-zone.first-ocean-drop {
+  width: auto; min-width: 220px; max-width: 360px; min-height: calc(var(--ocean-h) + 20px); padding: 16px 22px;
+}
+
+/* Where the card you picked up can go: the whole Ocean glows and is the
+   button (the card already says which side), the exact spot is outlined,
+   and the Oceans it cannot go on step back. */
+html.cc-td .pv-ocean-hub.td-target,
+html.cc-td #pv-ocean-drop-zone.td-target {
+  border-color: #c89320 !important;
+  box-shadow: 0 0 0 2px rgba(232,179,74,.95), 0 0 20px 5px rgba(232,179,74,.5) !important;
+  animation: td-glow 2s ease-in-out infinite;
+}
+@keyframes td-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(232,179,74,.95), 0 0 14px 3px rgba(232,179,74,.38); }
+  50%      { box-shadow: 0 0 0 2px rgba(232,179,74,.95), 0 0 24px 7px rgba(232,179,74,.6); }
+}
+html.cc-td .pv-ocean-hub.td-chosen,
+html.cc-td #pv-ocean-drop-zone.td-chosen {
+  border-color: #c89320 !important; animation: none;
+  box-shadow: 0 0 0 3px #e8b34a, 0 0 22px 6px rgba(232,179,74,.55) !important;
+}
+html.cc-td .td-veil { opacity: .42; filter: saturate(.55); transition: opacity .2s, filter .2s; }
+html.cc-td .td-tap {
+  display: block; position: absolute; inset: -5px; z-index: 40;
+  margin: 0; padding: 0; border: 0; border-radius: 22px;
+  background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+html.cc-td .td-tap:active { background: rgba(232,179,74,.18); }
+html.cc-td .pv-lane-slot.td-slot {
+  outline: 2.5px dashed #c89320; outline-offset: -4px; animation: none;
+  background: rgba(254,245,230,.9); color: #8a5c00; font-weight: 900;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.cc-td .pv-ocean-hub.td-target, html.cc-td #pv-ocean-drop-zone.td-target { animation: none; }
+}
+
+/* The pager. Only there when there is more reef that way, with a gold
+   count of the glowing Oceans out of sight. */
+html.cc-td #pv-game > .td-pager {
+  position: fixed; z-index: 60;
+  top: calc((var(--td-Y0) + 100dvh - var(--td-hand-h) - var(--td-sb)) / 2 - 28px);
+  width: 40px; height: 56px; padding: 0; margin: 0;
+  border-radius: 14px; border: 1px solid rgba(95,179,214,.6);
+  background: rgba(255,255,255,.94); color: var(--cr-navy);
+  box-shadow: 0 4px 14px rgba(8,30,55,.22);
+  align-items: center; justify-content: center; flex-direction: column; gap: 0;
+  -webkit-tap-highlight-color: transparent; cursor: pointer;
+}
+html.cc-td #pv-game > .td-pager.on { display: flex; }
+html.cc-td #pv-game > .td-prev { left: calc(var(--td-C0) + 4px); }
+html.cc-td #pv-game > .td-next { right: calc(var(--td-C1) + 4px); }
+html.cc-td .td-pager .tdp-arrow { font: 900 30px/1 "Nunito", sans-serif; margin-top: -3px; }
+html.cc-td .td-pager .tdp-n {
+  position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 999px; background: linear-gradient(140deg, #e8b34a, #c89320); color: #3a2600;
+  font: 900 12px/22px "Nunito", sans-serif; display: none;
+}
+html.cc-td .td-pager.has-n .tdp-n { display: block; }
+html.cc-td .td-pager.has-n { border-color: #c89320; }
+
+/* ── 4. Your hand ─────────────────────────────────────────────────── */
+html.cc-td #pv-hand-zone {
+  flex: 0 0 auto; display: block; position: relative; z-index: 70;
+  height: var(--td-hand-h); min-height: 0; box-sizing: content-box;
+  padding: 0 0 var(--td-sb); margin: 0; background: none;
+}
+html.cc-td #pv-hand { height: 100%; align-items: flex-end; justify-content: center; }
+html.cc-td .pv-hand-card.td-picked .pv-card-inner {
+  transform: translateY(-12px);
+  border-color: #c89320;
+  box-shadow: 0 0 0 2.5px #e8b34a, 0 10px 20px rgba(8,30,55,.38);
+}
+html.cc-td .pv-hand-card .pv-card-inner { transition: transform .16s ease, border-color .16s, box-shadow .16s; }
+html.cc-td .pv-hand-card .pv-tooltip { display: none !important; }
+html.cc-td .pv-hand-overflow { font-size: var(--td-fs); min-width: 36px; min-height: 36px; }
+/* While you pay: a gold ★ on every card that carries the symbol the ★
+   needs, so the cards that turn it on are the ones that say so. */
+html.cc-td #pv-hand .pv-hand-card.star-sym-match::after {
+  content: "\2605"; position: absolute; z-index: 6; top: -9px; left: 50%; transform: translateX(-50%);
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--cr-navy); color: #f3c75a; border: 1.5px solid #f3c75a;
+  font: 900 14px/21px "Nunito", sans-serif; text-align: center;
+  box-shadow: 0 2px 6px rgba(8,30,55,.35); pointer-events: none;
+}
+
+
+/* ── 5. The dock: everything a right thumb presses ─────────────────── */
+html.cc-td #pv-action-bar {
+  position: fixed; z-index: 95;
+  top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px); right: var(--td-R); left: auto;
+  width: var(--td-dock); box-sizing: border-box; margin: 0;
+  flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 6px;
+  padding: 6px; border: 1px solid rgba(95,179,214,.45); border-radius: 16px;
+  background: var(--td-panel); box-shadow: var(--td-panel-lift);
+}
+html.cc-td #pv-play-controls,
+html.cc-td #pv-payment-info,
+html.cc-td #pv-action-bar .pv-action-divider,
+html.cc-td #pv-action-bar .pv-tool-sep,
+html.cc-td #end-turn-hint,
+html.cc-td #pv-end-turn-inline,
+html.cc-td #pv-confirm-discard-btn,
+html.cc-td #pv-help-btn .help-sub,
+html.cc-td #pv-action-bar .pv-btn-chat .pvc-btn-sub { display: none !important; }
+html.cc-td #pv-action-bar > * { margin: 0 !important; }
+html.cc-td #pv-action-bar .pv-btn,
+html.cc-td #pv-help-btn {
+  width: 100%; min-width: 0; min-height: var(--td-btn); height: auto; box-sizing: border-box;
+  padding: 4px 6px; border-radius: 12px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: var(--td-fs); line-height: 1.1; text-align: center; white-space: normal;
+}
+html.cc-td #pv-help-btn .help-label { font-size: var(--td-fs); }
+html.cc-td #pv-action-bar .pv-btn-chat { order: 1; position: relative; }
+html.cc-td #pv-action-bar .pv-btn-chat .pvc-btn-lbl { font-size: var(--td-fs); }
+html.cc-td #pv-help-btn { order: 2; }
+html.cc-td #pv-action-bar > div[style*="flex:1"] { order: 5; flex: 1 1 auto !important; min-height: 0; }
+html.cc-td #pv-undo-btn { order: 7; }
+html.cc-td #td-back { order: 7; }
+html.cc-td #td-big { order: 9; }
+/* Away and Full Screen are in the Menu here (thumb-dock.js adds them): a
+   phone's dock has the height for the four a thumb needs every turn. */
+html.cc-td #pv-surf-btn,
+html.cc-td #pv-fullscreen-btn { display: none !important; }
+html.cc-td #pv-action-bar .pv-btn[style*="display: none"],
+html.cc-td #pv-action-bar .pv-btn[style*="display:none"] { display: none !important; }
+html.cc-td #pv-action-bar > #td-back { display: flex; }
+html.cc-td #pv-action-bar > #td-back[style*="none"] { display: none !important; }
+html.cc-td.td-back-on #pv-undo-btn { display: none !important; }
+
+/* THE big button. One place, always saying what it will do. Gold only when
+   it is what the turn is waiting on; dashed when there is nothing for it to
+   do yet (and a tap says why). */
+html.cc-td #pv-action-bar > #td-big {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: 100%; height: var(--td-big); flex: 0 0 auto; box-sizing: border-box;
+  margin: 0; padding: 6px 4px; border-radius: 16px; cursor: pointer;
+  font-family: "Nunito", sans-serif; text-align: center;
+  background: #fff; color: var(--cr-navy); border: 1.5px solid rgba(95,179,214,.7);
+  box-shadow: 0 3px 10px rgba(21,50,92,.16);
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: transform .1s, background .2s, box-shadow .2s;
+}
+html.cc-td .td-big .tdb-t1 { font: 900 var(--td-fs-l)/1.05 "Cinzel", serif; letter-spacing: .3px; }
+html.cc-td .td-big .tdb-t2 { font: 800 var(--td-fs-s)/1.15 "Nunito", sans-serif; opacity: .9; }
+html.cc-td .td-big .tdb-t2:empty { display: none; }
+html.cc-td #pv-action-bar > #td-big.gold {
+  background: linear-gradient(140deg, #e8b34a, #c89320); color: #3a2600; border-color: #a77812;
+  box-shadow: 0 0 0 2px rgba(232,179,74,.35), 0 6px 16px rgba(138,92,0,.35);
+}
+html.cc-td #pv-action-bar > #td-big.off {
+  background: rgba(254,245,230,.82); color: #4a6f94; border: 1.5px dashed rgba(74,111,148,.55); box-shadow: none;
+}
+html.cc-td #pv-action-bar > #td-big:active { transform: scale(.97); }
+html.cc-td #pv-action-bar > #td-big.off:active { transform: none; }
+
+/* No "Still your turn" bubble here. The turn chip already says PLAY AGAIN,
+   and the big button turns gold ("End Turn / when you're done") the moment
+   the turn waits on it. Beside the dock the bubble only covered the hand,
+   even while you were picking cards to pay with. */
+html.cc-td #pv-play-again-callout { display: none !important; }
+
+/* ── 6. The card you picked up, and paying for it (the tray's place) ─ */
+/* The payment band is named first: test_discard_text_above_bar.js reads the
+   computer table's height for it (60) off the last "#pv-payment-mode-bar {"
+   rule, and this one stands in the Pool's place, away from the hand. */
+html.cc-td #pv-payment-mode-bar,
+html.cc-td #pv-game > #td-cardbar {
+  position: fixed; z-index: 96;
+  left: var(--td-L); top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px);
+  width: var(--td-tray); box-sizing: border-box; margin: 0;
+  flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px;
+  padding: 8px 7px; border-radius: 16px;
+  background: var(--td-panel); border: 1px solid rgba(200,147,32,.55);
+  box-shadow: inset 0 3px 0 #e8b34a, var(--td-panel-lift);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+html.cc-td #td-cardbar::-webkit-scrollbar, html.cc-td #pv-payment-mode-bar::-webkit-scrollbar { display: none; }
+html.cc-td #pv-game > #td-cardbar.on { display: flex; }
+html.cc-td #pv-payment-mode-bar .pay-copy,
+html.cc-td #pv-payment-confirm-btn,
+html.cc-td #pv-payment-cancel-btn { display: none !important; }
+html.cc-td .tdc-head,
+html.cc-td .tdpay-head {
+  font: 900 calc(var(--td-fs-s) - .5px)/1 "Nunito", sans-serif; letter-spacing: 1.4px; text-transform: uppercase;
+  color: #8a5c00; flex: 0 0 auto;
+}
+html.cc-td .tdc-row, html.cc-td .tdpay-row { display: flex; align-items: flex-start; gap: 7px; flex: 0 0 auto; }
+html.cc-td .tdc-card, html.cc-td .tdpay-card {
+  position: relative; flex: 0 0 auto; padding: 0; margin: 0;
+  width: calc(var(--td-pool-w) * .82); height: calc(var(--td-pool-w) * .82 * 1.4);
+  border-radius: 6px; overflow: hidden; border: 1.5px solid #fff; background: #fff;
+  box-shadow: 0 3px 8px rgba(8,30,55,.25);
+}
+html.cc-td .tdc-card { cursor: zoom-in; }
+html.cc-td .tdc-card img, html.cc-td .tdpay-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Which half: the other half steps back. */
+html.cc-td .tdc-half { position: absolute; pointer-events: none; background: rgba(21,50,92,.55); }
+html.cc-td .tdc-half.h-top    { left: 0; right: 0; bottom: 0; height: 50%; }
+html.cc-td .tdc-half.h-bottom { left: 0; right: 0; top: 0; height: 50%; }
+html.cc-td .tdc-half.h-left   { top: 0; bottom: 0; right: 0; width: 50%; }
+html.cc-td .tdc-half.h-right  { top: 0; bottom: 0; left: 0; width: 50%; }
+html.cc-td .tdc-text, html.cc-td .tdpay-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+/* The panel's title, under PLAYING / PAYING FOR: the whole width, two
+   lines at most, shrunk to fit by thumb-dock.js rather than broken mid-word. */
+html.cc-td .tdc-name, html.cc-td .tdpay-name {
+  font: 900 var(--td-fs-l)/1.1 "Cinzel", serif; color: var(--cr-navy); flex: 0 0 auto;
+  overflow-wrap: normal; word-break: normal; hyphens: manual; margin-top: -2px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+html.cc-td .tdc-cost, html.cc-td .tdpay-where { font: 800 var(--td-fs-s)/1.2 "Nunito", sans-serif; color: #8a5c00; }
+html.cc-td .tdpay-where { color: #3d5f86; }
+html.cc-td .tdc-rule {
+  font: 700 var(--td-fs-s)/1.25 "Nunito", sans-serif; color: var(--cr-ink, #1a2d5a); flex: 0 0 auto;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+html.cc-td .tdc-faces { display: flex; flex-direction: column; gap: 5px; flex: 0 0 auto; }
+html.cc-td .tdc-faces:empty { display: none; }
+html.cc-td .tdc-face {
+  min-height: var(--td-btn); width: 100%; box-sizing: border-box; margin: 0; padding: 3px 8px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0;
+  border-radius: 11px; border: 1.5px solid rgba(95,179,214,.6); background: rgba(255,255,255,.85);
+  color: var(--cr-navy); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+html.cc-td .tdc-face .tdf-name { font: 900 var(--td-fs-s)/1.1 "Nunito", sans-serif; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.cc-td .tdc-face .tdf-side { font: 700 var(--td-fs-s)/1.1 "Nunito", sans-serif; color: #3d5f86; }
+html.cc-td .tdc-face[aria-pressed="true"] { border-color: #c89320; background: linear-gradient(140deg, #fff6df, #f8e3ad); box-shadow: 0 0 0 1.5px rgba(232,179,74,.6); }
+html.cc-td .tdc-face:disabled { opacity: .5; cursor: default; border-style: dashed; }
+html.cc-td .tdc-cancel {
+  margin-top: auto; min-height: var(--td-btn); flex: 0 0 auto; width: 100%; padding: 0 8px; box-sizing: border-box;
+  border-radius: 12px; border: 1.5px solid rgba(74,111,148,.45); background: #fff; color: var(--cr-navy);
+  font: 800 var(--td-fs)/1 "Nunito", sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+html.cc-td #pv-payment-mode-bar #td-pay.on { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
+html.cc-td .tdpay-coins { display: flex; flex-wrap: wrap; gap: 5px; flex: 0 0 auto; }
+html.cc-td .tdpay-coins i {
+  width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  font: 900 12px/1 "Nunito", sans-serif; font-style: normal;
+  border: 1.5px dashed rgba(138,92,0,.55); color: #8a5c00; background: rgba(255,255,255,.7);
+}
+html.cc-td .tdpay-coins i.on { border: 1.5px solid #a77812; background: linear-gradient(140deg, #e8b34a, #c89320); color: #3a2600; }
+html.cc-td .tdpay-n { font: 800 var(--td-fs-s)/1.2 "Nunito", sans-serif; color: var(--cr-navy); flex: 0 0 auto; }
+/* The star box: on, off, or skipped, by what you pay with. */
+html.cc-td .tdpay-star {
+  margin-top: auto; flex: 0 0 auto; width: 100%; box-sizing: border-box; min-height: var(--td-btn);
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: 6px 8px; border-radius: 12px; text-align: left; cursor: pointer;
+  border: 1.5px dashed rgba(74,111,148,.5); background: rgba(255,255,255,.75); color: #3d5f86;
+  -webkit-tap-highlight-color: transparent;
+}
+html.cc-td .tdpay-star .tds-t1 { font: 900 var(--td-fs-s)/1.15 "Nunito", sans-serif; }
+html.cc-td .tdpay-star .tds-t2 { font: 700 var(--td-fs-s)/1.2 "Nunito", sans-serif; }
+html.cc-td .tdpay-star .tds-t2:empty { display: none; }
+html.cc-td .tdpay-star.m-on { border: 1.5px solid #c89320; background: linear-gradient(140deg, #fff3d6, #f6dc9a); color: #5c3d00; }
+html.cc-td .tdpay-star.m-skip { border-style: solid; }
+html.cc-td .tdpay-star[aria-disabled="true"] { cursor: default; }
+html.cc-td.td-st-pay #pv-payment-mode-bar { box-shadow: inset 0 3px 0 #e8b34a, var(--td-panel-lift); }
+
+/* ── The floaters ──────────────────────────────────────────────────── */
+html.cc-td #pv-turn-timer {
+  position: fixed !important; z-index: 101; margin: 0;
+  top: calc(var(--td-Y0) - 4px); left: var(--td-C0); right: var(--td-C1); width: auto; height: 7px;
+}
+html.cc-td #pv-turn-timer .ptt-secs { display: none; }
+html.cc-td #draw-notif {
+  top: calc(var(--td-Y0) + 10px); right: calc(var(--td-C1) + 10px); bottom: auto; left: auto;
+  max-width: 250px; min-width: 0; padding: 4px 10px 4px 6px; gap: 7px; z-index: 90; pointer-events: none;
+}
+html.cc-td #draw-notif .dn-line:nth-last-of-type(n+3) { display: none; }
+html.cc-td .dn-avatar-wrap { width: 28px; height: 28px; }
+/* Two lines (who, what): the "Last turn" label is the one word the pill can
+   lose. It steps aside while you are choosing where a card goes, so it never
+   sits on the Ocean that is glowing for you, and while one of your own
+   toasts is up ("Drew a card from the deck"), which would land on it. */
+html.cc-td #draw-notif .dn-label { display: none; }
+html.cc-td.td-st-card #draw-notif, html.cc-td.td-st-pay #draw-notif,
+html.cc-td:has(#pv-toasts .pv-toast.show) #draw-notif { opacity: 0 !important; }
+html.cc-td #draw-notif .dn-name { font-size: 12.5px; }
+html.cc-td #draw-notif .dn-action,
+html.cc-td #draw-notif .dn-line { font-size: 11.5px; line-height: 1.25; }
+html.cc-td #pv-toasts {
+  z-index: 10001; top: calc(var(--td-Y0) + 8px); right: auto; left: 50%; transform: translateX(-50%);
+  align-items: center; width: max-content; max-width: calc(100vw - 2 * var(--td-C1));
+}
+html.cc-td .pv-toast { font-size: 14px; max-width: 440px; }
+html.cc-td #ig-challenge-panel {
+  left: var(--td-C0); right: auto; top: calc(var(--td-Y0) + 10px); bottom: auto;
+  max-height: calc(100dvh - var(--td-Y0) - var(--td-hand-h) - 30px); overflow-y: auto;
+}
+html.cc-td #pv-chat-panel {
+  right: var(--td-C1); left: auto; bottom: calc(var(--td-sb) + 6px); top: calc(var(--td-Y0) + 6px);
+  height: auto; max-height: none; width: min(380px, calc(100vw - var(--td-C0) - var(--td-C1)));
+}
+/* An iPhone zooms the whole page when a box under 16px is tapped. At 16px
+   the message box also shows its font, which for a textarea is the
+   browser's typewriter face unless it is told otherwise. */
+html.cc-td #pv-chat-panel input,
+html.cc-td #pv-chat-panel textarea,
+html.cc-td #pv-chat-panel select { font-size: 16px; min-height: 44px; font-family: "Nunito", sans-serif; }
+/* The header's buttons (back, Mute, the close) a thumb can hit, in a header
+   that grows only a little to hold them; and a panel the table does not
+   show through. */
+html.cc-td #pv-chat-panel { background: linear-gradient(160deg, #163a76 0%, #0c224c 100%); }
+html.cc-td #pv-chat-hdr { padding-top: 4px; padding-bottom: 4px; }
+html.cc-td #pv-chat-panel .pvc-hbtn {
+  min-width: 40px; min-height: 40px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+html.cc-td #pv-chat-close { font-size: 18px; }
+/* The unread count on the Messages button, readable at a glance. "Messages"
+   fills a phone's rail edge to edge, so the count sits out on the corner,
+   clear of the last letter (measured on an iPhone SE and a Pixel 7). */
+html.cc-td .pv-btn-chat .chat-badge { top: -11px; right: -11px; font-size: 11px; min-width: 19px; height: 19px; line-height: 19px; }
+html.cc-td #pv-chat-target-row label { font-size: 12px; }
+html.cc-td input, html.cc-td textarea { -webkit-user-select: text; user-select: text; }
+
+/* The tap-a-spot picker (a "+" tapped with no card picked up). */
+html.cc-td #ctp-panel {
+  max-height: calc(100dvh - var(--td-Y0) - 16px); overflow-y: auto; overscroll-behavior: contain;
+  bottom: calc(var(--td-sb) + 6px); max-width: calc(100vw - var(--td-sl) - var(--td-sr) - 24px); box-sizing: border-box;
+}
+html.cc-td #ctp-cancel-btn { min-height: 44px; min-width: 96px; font-size: 15px; }
+html.cc-td .ctp-card-label { font-size: 13px; }
+/* The asks that stop the turn (End Turn?, over 10, skip the ★): they fit. */
+html.cc-td #end-turn-modal > *, html.cc-td #draw-warn-box, html.cc-td #star-skip-box {
+  max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box;
+}
+html.cc-td #draw-warn-buttons button, html.cc-td #star-skip-buttons button { min-height: 48px; }
+
+/* ── The card, read big (any card tapped to read it) ───────────────── */
+html.cc-td #pv-zoom-modal { padding: 8px 10px; padding-left: calc(var(--td-sl, 0px) + 10px); padding-right: calc(var(--td-sr, 0px) + 10px); }
+html.cc-td #pv-zoom-inner {
+  width: 100%; max-width: 980px; height: 100%; max-height: 100%; margin: 0 auto;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 18px; row-gap: 8px; align-items: start; justify-items: stretch;
+}
+html.cc-td #pv-zoom-img {
+  grid-column: 1; grid-row: 1 / 4; align-self: center; margin-left: 64px;
+  max-height: calc(100dvh - 24px); max-width: 46vw; width: auto; height: auto;
+  border-color: #fff; box-shadow: 0 8px 26px rgba(8,30,55,.35);
+}
+html.cc-td #pv-zoom-info {
+  grid-column: 2; grid-row: 1; max-height: 52dvh; overflow-y: auto; text-align: left;
+  background: linear-gradient(176deg, var(--cr-surface) 0%, var(--cr-surface-2) 100%);
+  border: 1px solid var(--cr-edge); border-radius: 14px; padding: 10px 60px 10px 14px; margin-top: 4px;
+}
+html.cc-td #pv-zoom-info .zm-name { color: var(--cr-navy); font-size: 19px; margin-bottom: 1px; }
+html.cc-td #pv-zoom-info .zm-text { font-size: 15px; line-height: 1.35; color: var(--cr-ink); }
+html.cc-td #pv-zoom-info .zm-star { font-size: 15px; color: #8a5a00; font-weight: 800; }
+html.cc-td #pv-zoom-close {
+  top: 6px; right: 6px; width: 48px; height: 48px; font-size: 22px; z-index: 3;
+  background: #fff; color: var(--cr-navy); border: 1px solid var(--cr-edge);
+}
+html.cc-td .pv-zoom-nav {
+  top: auto; bottom: 10px; transform: none; width: 52px; height: 52px;
+  background: rgba(255,255,255,.94); color: var(--cr-navy); border: 1px solid var(--cr-edge);
+}
+html.cc-td #pv-zoom-prev { left: 8px; right: auto; bottom: calc(50% + 4px); }
+html.cc-td #pv-zoom-next { left: 8px; right: auto; bottom: calc(50% - 56px); }
+html.cc-td #td-zoom-go.on { display: block; grid-column: 2; grid-row: 2; }
+html.cc-td .td-zoom-btn {
+  width: 100%; min-height: 56px; box-sizing: border-box; padding: 8px 14px; border-radius: 14px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  background: linear-gradient(140deg, #e8b34a, #c89320); color: #3a2600; border: 1px solid #a77812;
+  font: 900 17px/1.1 "Nunito", sans-serif; text-align: left;
+  box-shadow: 0 6px 16px rgba(138,92,0,.3); -webkit-tap-highlight-color: transparent;
+}
+html.cc-td .td-zoom-btn small { font: 700 13px/1.2 "Nunito", sans-serif; color: #4a3508; }
+html.cc-td .td-zoom-why {
+  font: 700 14px/1.35 "Nunito", sans-serif; color: var(--cr-ink); text-align: left;
+  padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.9); border: 1px solid var(--cr-edge);
+}
+
+/* ── THE ROTATE GATE ───────────────────────────────────────────────────
+   Shown over a match on a phone or a tablet held upright. The table's own
+   painting behind a shell-cream card, like every other screen that opens
+   over a match. Opaque and above everything, so nothing from the squeezed
+   portrait table shows through or takes a tap. */
+#cc-rotate-gate { display: none; }
+html.cc-rotate-gate-on #cc-rotate-gate {
+  display: flex;
+  position: fixed; inset: 0;
+  z-index: 2147483000;
+  align-items: center; justify-content: center;
+  padding: 24px 18px;
+  background: #bfe3ef url("/game-bg.png") center / cover no-repeat;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+#cc-rotate-gate .ccr-card {
+  width: 100%; max-width: 360px;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 26px 22px 22px;
+  background: linear-gradient(176deg, var(--cr-surface) 0%, var(--cr-surface-2) 100%);
+  border: 1px solid var(--cr-edge);
+  border-radius: 22px;
+  box-shadow: var(--cr-lift);
+  color: var(--cr-ink);
+  font-family: "Nunito", sans-serif;
+}
+#cc-rotate-gate h2 {
+  margin: 20px 0 10px;
+  font-family: "Cinzel", serif; font-weight: 900;
+  font-size: 22px; line-height: 1.15; letter-spacing: .5px;
+  color: var(--cr-navy);
+}
+#cc-rotate-gate p { margin: 0; font-size: 15px; line-height: 1.45; font-weight: 700; }
+#cc-rotate-gate .ccr-hint { margin-top: 14px; font-size: 12.5px; font-weight: 600; color: var(--cr-ink-soft); }
+/* The device: an outline that turns onto its side, then back. */
+#cc-rotate-gate .ccr-phone {
+  position: relative;
+  width: 44px; height: 76px;
+  margin: 6px auto 0;
+  border: 4px solid var(--cr-navy);
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--cr-aqua) 0%, var(--cr-teal) 100%);
+  animation: ccr-turn 2.6s ease-in-out infinite;
+}
+#cc-rotate-gate .ccr-phone.ccr-tablet { width: 62px; height: 84px; border-radius: 9px; }
+#cc-rotate-gate .ccr-screen {
+  position: absolute; left: 50%; bottom: 5px;
+  width: 14px; height: 3px; margin-left: -7px;
+  border-radius: 2px;
+  background: var(--cr-navy);
+}
+@keyframes ccr-turn {
+  0%, 18%   { transform: rotate(0deg); }
+  45%, 78%  { transform: rotate(-90deg); }
+  100%      { transform: rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cc-rotate-gate .ccr-phone { animation: none; transform: rotate(-90deg); }
+}
+/* Away and Full Screen, in the Menu on the thumb dock only. */
+#pv-menu-drop .td-menu-item { display: none; }
+html.cc-td #pv-menu-drop .td-menu-item:not([style*="none"]) { display: block; }
+
+/* Strategy, on a short landscape screen: the title row stays put, the intro
+   and the Randomize row scroll away with the list, and nothing sits under
+   an iPhone's camera notch. */
+html.cc-td #pv-help-box { padding: 0 var(--td-sr) 0 var(--td-sl); box-sizing: border-box; }
+@media (max-height: 560px) {
+  html.cc-td #pv-help-box { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  html.cc-td #pv-help-header { position: sticky; top: 0; z-index: 3; padding: 6px 12px 5px; }
+  html.cc-td #pv-help-title { font-size: 21px; letter-spacing: 1px; }
+  html.cc-td #pv-help-back, html.cc-td #pv-help-close { min-height: 38px; min-width: 46px; font-size: 14px; }
+  html.cc-td #pv-help-intro { font-size: 12.5px; line-height: 1.4; padding: 0 16px 4px; }
+  html.cc-td #pv-help-intro .hs-legend { gap: 4px; margin-top: 4px; }
+  html.cc-td #pv-help-intro .hs-legend-chip { font-size: 11px; padding: 1px 7px 1px 5px; }
+  html.cc-td #pv-help-rand { padding: 2px 16px 8px; justify-content: center; }
+  html.cc-td #pv-help-list, html.cc-td #pv-help-detail { flex: 0 0 auto; min-height: auto; overflow: visible; }
 }

@@ -234,12 +234,142 @@
       // initial-scale and snap a player's in-progress pinch back to the overview.
       if (meta.getAttribute("content") !== content) meta.setAttribute("content", content);
     }
+    // ── THE THUMB DOCK: a touch screen held sideways ─────────────────────
+    // In a match, a touch screen held the long way (a phone, an iPad, any
+    // tablet, a touch laptop being tapped) gets a table laid out for thumbs:
+    // <html> wears .cc-td and the "THUMB DOCK" block in preview.css applies.
+    // It is decided by the same real-input rule as everything above: tap the
+    // screen and it is the thumb dock, move a mouse and the computer table is
+    // back, at once, in the middle of a match.
+    //
+    // It is drawn at the screen's own size (scale 1, no zoom-out). The old
+    // mobile table was the computer table laid out 1.5x to 1.9x too wide and
+    // shrunk to fit, which made End Turn 18px tall on an iPhone. The thumb
+    // dock is sized for the screen it is on (thumb-dock.js measures it), so a
+    // button is a thumb tall and a card is read by tapping it, not pinching.
+    //
+    // Upright, a phone or a tablet gets #cc-rotate-gate instead, asking to be
+    // turned (the game is played the long way, asked for on 2026-11-18). A
+    // touch laptop cannot be turned, so a tall window there keeps the old
+    // mobile table rather than being told to do the impossible.
+    var THUMB = "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+    var PHONE_MAX_SHORT_EDGE = 600;   // every phone is under it, every tablet over
+    var gateEl = null, _tdOn = null, _gateOn = null, _lastUp = null;
+    function upright() {
+      var w = window.innerWidth || 0, h = window.innerHeight || 0;
+      if (w > 0 && h > 0) return h > w;
+      return isPortrait();
+    }
+    // Can this screen be turned? A phone or a tablet can; a laptop cannot.
+    // A coarse main pointer is a finger-first device, and window.orientation
+    // only exists in phone and tablet browsers.
+    function handheld() {
+      try { if (window.matchMedia("(pointer: coarse)").matches) return true; } catch (e) {}
+      return typeof window.orientation !== "undefined";
+    }
+    function isPhone() { var s = shortEdge(); return s > 0 && s < PHONE_MAX_SHORT_EDGE; }
+    function buildGate() {
+      if (gateEl || !document.body) return gateEl;
+      var what = isPhone() ? "phone" : "tablet";
+      gateEl = document.createElement("div");
+      gateEl.id = "cc-rotate-gate";
+      gateEl.setAttribute("role", "dialog");
+      gateEl.setAttribute("aria-modal", "true");
+      gateEl.setAttribute("aria-labelledby", "cc-rotate-title");
+      gateEl.setAttribute("aria-describedby", "cc-rotate-text");
+      gateEl.innerHTML =
+        '<div class="ccr-card">' +
+          '<div class="ccr-phone' + (what === "tablet" ? " ccr-tablet" : "") + '" aria-hidden="true"><span class="ccr-screen"></span></div>' +
+          '<h2 id="cc-rotate-title">Turn your ' + what + ' sideways</h2>' +
+          '<p id="cc-rotate-text">Currents and Critters is played with your ' + what + ' held the long way. ' +
+          'Turn it on its side and the table comes right back.</p>' +
+          '<p class="ccr-hint">Not turning? Switch off rotation lock in your ' + what + '\u2019s quick settings, then turn it again.' +
+          (what === "tablet" ? ' Using Split View? Give the game the whole screen.' : '') + '</p>' +
+        '</div>';
+      document.body.appendChild(gateEl);
+      return gateEl;
+    }
+    // Which table this screen gets right now. Cheap and idempotent: the app
+    // calls ccGameViewport(true) on every state tick.
+    function applyLayoutRule() {
+      var mobile = inGame && !!window.CC_IS_MOBILE;
+      _lastUp = upright();
+      var up = mobile && _lastUp;
+      var gate = up && handheld();
+      var td = mobile && !up;
+      var root = document.documentElement;
+      if (gate !== _gateOn) {
+        _gateOn = gate;
+        if (gate) buildGate();
+        root.classList.toggle("cc-rotate-gate-on", gate);
+        if (gateEl) gateEl.setAttribute("aria-hidden", gate ? "false" : "true");
+      }
+      if (td !== _tdOn) {
+        var was = _tdOn;
+        _tdOn = td;
+        root.classList.toggle("cc-td", td);
+        if (was !== null || td) {
+          try { if (typeof window.ccOnThumbDockChange === "function") window.ccOnThumbDockChange(td); } catch (e) {}
+        }
+      }
+      return { gate: gate, td: td };
+    }
+    function setThumb() {
+      metaIsGame = false;   // device-width: clientWidth still reads true here
+      if (meta && meta.getAttribute("content") !== THUMB) meta.setAttribute("content", THUMB);
+    }
+    // Android Chrome can hold the screen sideways by itself, but only while
+    // the page is full screen (the in-game Full Screen button). Safari has no
+    // lock at all, which is what the gate is for. Both calls are best effort.
+    function lockLandscape() {
+      try {
+        if (!inGame || !window.CC_IS_MOBILE || !handheld() || !document.fullscreenElement) return;
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {});
+      } catch (e) {}
+    }
+    function unlockOrientation() {
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+    }
+    document.addEventListener("fullscreenchange", lockLandscape);
+    window.ccThumbDockOn = function () { return !!_tdOn; };
+
     function refresh() {
-      if (inGame && window.CC_IS_MOBILE) setGame();
+      var r = applyLayoutRule();
+      if (r.td) setThumb();
+      // Upright on a phone or a tablet, the table is behind the gate, so the
+      // page keeps the NORMAL viewport and the gate is drawn at its own size.
+      else if (inGame && window.CC_IS_MOBILE && !r.gate) setGame();
       else setNormal();
     }
     // Called with true when the in-game screen appears, false when it leaves.
-    window.ccGameViewport = function (on) { inGame = !!on; refresh(); };
+    window.ccGameViewport = function (on) {
+      var was = inGame;
+      inGame = !!on;
+      refresh();
+      if (inGame && !was) lockLandscape();
+      else if (!inGame && was) unlockOrientation();
+    };
+    // The layout follows the screen the moment it turns or the window is
+    // resized (a tablet's Split View, a laptop window), without waiting for
+    // orientationchange, which some browsers never fire.
+    var _turnT = 0;
+    function onTurn() {
+      clearTimeout(_turnT);
+      if (!inGame) return;
+      refresh();
+      // Once more after the browser has settled its new size.
+      _turnT = setTimeout(function () { if (inGame) refresh(); }, 350);
+    }
+    try {
+      var mqPortrait = window.matchMedia("(orientation: portrait)");
+      if (mqPortrait.addEventListener) mqPortrait.addEventListener("change", onTurn);
+      else if (mqPortrait.addListener) mqPortrait.addListener(onTurn);
+    } catch (e) {}
+    // Only a change of shape matters: Safari's toolbars resize the window on
+    // every scroll, and the answer does not depend on the height alone.
+    window.addEventListener("resize", function () {
+      if (inGame && upright() !== _lastUp) onTurn();
+    });
     // Re-apply for the CURRENT mode without changing whether we are in a
     // game. Called when detection flips computer <-> mobile after boot: the
     // widened viewport belongs to mobile mode, so it has to follow it.
@@ -250,7 +380,9 @@
     // measured for real before the game viewport is rebuilt from it.
     window.addEventListener("orientationchange", function () {
       var wasInGame = inGame;
-      setNormal();
+      // The thumb dock is already device-width, so there is nothing to
+      // re-measure: going through NORMAL would only flash the old table.
+      if (!_tdOn) setNormal();
       setTimeout(function () { if (wasInGame) refresh(); else setNormal(); }, 300);
     });
   })();

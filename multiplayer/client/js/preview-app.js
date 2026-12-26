@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-22.1";
+  const APP_BUILD   = "2026-12-26.1";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -1183,6 +1183,7 @@
   }
 
   function openZoom(uid, name, text, species, handEntries, handIdx) {
+    try { if (window.__ccThumb) window.__ccThumb.zoomReset(); } catch (_) {}
     _zoomHandEntries = Array.isArray(handEntries) ? handEntries : [];
     _zoomHandIdx     = (typeof handIdx === "number") ? handIdx : -1;
     _zoomPopulateCard(uid, name, text, species);
@@ -6832,6 +6833,7 @@
       confirmBtn.disabled    = sel !== cost;
       confirmBtn.textContent = sel >= cost ? `✓ Confirm Payment` : `Choose ${need} more`;
     }
+    try { if (window.__ccThumb) window.__ccThumb.sync(); } catch (_) {}
   }
 
   // ── A card picked UP to play it buys the turn a fresh clock ─────
@@ -6877,7 +6879,8 @@
     const cost = Number(action?.cost_to_pay || 0);
     if (cost > 0) {
       try {
-        showToast(`${action.face_name || "This card"} costs ${cost} card${cost === 1 ? "" : "s"} to play. Choose payment cards.`, "info");
+        if (!document.documentElement.classList.contains("cc-td"))
+          showToast(`${action.face_name || "This card"} costs ${cost} card${cost === 1 ? "" : "s"} to play. Choose payment cards.`, "info");
       } catch (_) {}
       // Fire and forget: the play is staged either way, this only buys time.
       try { _turnClockAskForPlay(); } catch (_) {}
@@ -7833,6 +7836,89 @@
     } catch (_) {}
   }
 
+  // ── What js/thumb-dock.js may see and do ──────────────────────────
+  // The thumb dock (a touch screen held sideways) never decides a rule: it
+  // reads the server's legal actions and hands one back, and every play goes
+  // through the same functions the computer table's board and dropdown use.
+  window.__ccTDBridge = {
+    actions: () => (Array.isArray(legalActions) ? legalActions : []),
+    lw: () => (latestPayload && latestPayload.legal_actions) || {},
+    entry: (uid) => handEntryMap.get(Number(uid)) || null,
+    myTurn: () => Boolean(canInteract && _viewerCanActNow()),
+    paying: () => pendingPayAction || null,
+    payPicked: () => selectedPayment.size,
+    discardPicked: () => selectedDiscard.size,
+    drawsTaken: () => Number(((latestPayload && latestPayload.legal_actions) || {}).draws_taken || 0),
+    paysForStar: (a) => Boolean(a && a.required_symbol) &&
+      Array.from(selectedPayment).some(uid => entryHasSymbolMatch(uid, a.required_symbol)),
+    endTurnWaits: () => { try { return turnWaitsOnEndTurn((latestPayload && latestPayload.legal_actions) || {}); } catch (_) { return false; } },
+    bannerTitle: () => {
+      const b = document.getElementById("pv-turn-banner");
+      return String((b && b.textContent) || "").replace(/[✦★]/g, "").replace(/\s+/g, " ").trim();
+    },
+    whoseTurn: () => {
+      try {
+        const st = latestPayload && latestPayload.state;
+        const p = st && (st.players || []).find(x => Number(x.index) === Number(st.turn_index));
+        return p ? String(p.name || "") : "";
+      } catch (_) { return ""; }
+    },
+    oceanName: (uid) => _oceanNameByUid(uid),
+    imageFor: (uid) => imagePathForUid(uid),
+    halfPos: (uid) => cardHalfPos(uid),
+    mainText: (t) => mainText(t),
+    starText: (t) => starText(t),
+    starTextOf: (a) => _actionStarText(a),
+    whyNot: (entryUid, faceUid) => {
+      const lw = (latestPayload && latestPayload.legal_actions) || {};
+      if (Number(lw.draws_taken || 0) > 0) return "You have started drawing: take your second card from the Deck or the Pool.";
+      try { return _blockedPlayMessage(Number(entryUid), Number(faceUid)); } catch (_) { return ""; }
+    },
+    toast: (msg, kind) => { try { showToast(msg, kind || "info"); } catch (_) {} },
+    openZoom: (uid, name, text, species) => openZoom(uid, name, text, species),
+    closeZoom: () => closeZoom(),
+    drawPool: (faceUid) => _drawFromPool(_poolDrawActions || legalActions || [], Number(faceUid)),
+    preview: (a) => { _dropdownArmedPreview = false; _showActionPreview(a); },
+    clearPreview: () => { _dropdownArmedPreview = false; _clearActionPreview(); },
+    // A paid play: the ghost on its spot, then the hand is the payment.
+    stage: (a) => {
+      _dropdownArmedPreview = false;
+      _showActionPreview(a);
+      enterPaymentMode(a);
+    },
+    // Swap the staged play for its ★ or plain twin, keeping what is picked.
+    setPending: (a) => {
+      if (!pendingPayAction || !a) return;
+      pendingPayAction = a;
+      updatePaymentModeUI();
+    },
+    // A free play or a move, from the big button: the live copy of it, if
+    // the server still offers it.
+    play: (a) => {
+      const live = (legalActions || []).find(x =>
+        x.kind === a.kind && Number(x.card_uid) === Number(a.card_uid)
+        && Number(x.face_uid ?? -1) === Number(a.face_uid ?? -1)
+        && Number(x.ocean_uid ?? -1) === Number(a.ocean_uid ?? -1)
+        && Number(x.source_ocean_uid ?? -1) === Number(a.source_ocean_uid ?? -1)
+        && String(x.face_direction || "") === String(a.face_direction || "")
+        && Boolean(x.use_star) === Boolean(a.use_star));
+      _clearActionPreview();
+      if (!live) { showToast("That move is not available any more.", "warn"); return; }
+      if (live.kind === "move_between_oceans") {
+        const srcHub = document.querySelector(`.pv-ocean-hub[data-ocean-uid="${live.source_ocean_uid}"]`);
+        if (srcHub) _pendingMoveAnim = { srcRect: srcHub.getBoundingClientRect(), faceUid: Number(live.face_uid ?? live.card_uid), tgtUid: Number(live.ocean_uid) };
+      }
+      submitAction(live);
+    },
+    // Everything again from the last state, for a switch between tables.
+    rerender: () => {
+      _handRenderKey = ""; _myBoardRenderKey = ""; _seatsRenderKey = "";
+      try { if (latestPayload) renderPayload(latestPayload); } catch (_) {}
+      try { fitGameColumn(true); } catch (_) {}
+      try { updateBottomDockOffset(); } catch (_) {}
+    },
+  };
+
   // "1 pts" was on every scoreboard in the game.
   function ptsLabel(n) {
     const v = Number(n || 0);
@@ -7844,10 +7930,11 @@
     const star = action.use_star ? " with the ★" : "";
     switch (action.kind) {
       case "draw": {
-        const fromPool = Number(action.draw_from_pool || 0);
-        if (fromPool === 0) return "Drew 2 from the deck";
-        if (fromPool === 1) return "Drew 1 from the pool and 1 from the deck";
-        return "Drew 2 from the pool";
+        // ONE card. A draw turn is two of these, and each is sent by itself:
+        // this used to say "Drew 2 from the deck" after the first tap, and
+        // "1 from the pool and 1 from the deck" after taking a single Pool
+        // card, so a new player was told they were done when they were not.
+        return Number(action.draw_from_pool || 0) > 0 ? "Drew a card from the Pool" : "Drew a card from the deck";
       }
       case "play_ocean":
         return `Played ${action.face_name || "an ocean"}${star}`;
@@ -10136,6 +10223,8 @@
     // the moment the bottom of the screen used to eat the hand.
     try { fitGameColumn(); } catch (e) {}
     try { updateBottomDockOffset(); } catch (e) {}
+    // The thumb dock (a touch screen held sideways) reads the same state.
+    try { if (window.__ccThumb) window.__ccThumb.sync(); } catch (e) {}
 
     // Fire the animations after layout settles.
     requestAnimationFrame(() => {
@@ -11053,6 +11142,9 @@
         // Each pool card click draws exactly 1 card from the pool immediately
         div.addEventListener("click", (e) => {
           e.stopPropagation();
+          // On the thumb dock a Pool card is read before it is taken: the
+          // tap opens it, with Draw this card on it (js/thumb-dock.js).
+          try { if (window.__ccThumb && window.__ccThumb.poolTap(faceUid, face)) return; } catch (_) {}
           _drawFromPool(_poolDrawActions, faceUid);
         });
         div.draggable = true;
@@ -11065,6 +11157,7 @@
       } else {
         div.addEventListener("click", (e) => {
           e.stopPropagation();
+          try { if (window.__ccThumb && window.__ccThumb.poolTap(faceUid, face)) return; } catch (_) {}
           openZoom(faceUid, face.name, face.text, face.species);
         });
       }
@@ -13954,7 +14047,11 @@
             applyMySkin(img, c.name);
             cardEl.appendChild(img);
             cardEl.title = `${c.name||"?"}, click to zoom`;
-            cardEl.addEventListener("click", () => openZoom(fUid, c.name, c.text, c.species));
+            cardEl.addEventListener("click", () => {
+              // On the thumb dock an animal you can move is picked up by a tap.
+              try { if (window.__ccThumb && window.__ccThumb.boardTap(Number(fUid), Number(ocean.ocean_uid), c)) return; } catch (_) {}
+              openZoom(fUid, c.name, c.text, c.species);
+            });
 
             // Drag-to-move: make movable if a move_between_oceans action exists for this card
             if (isMyTurn) {
@@ -14289,14 +14386,19 @@
     const transforms = [];
     if (n === 0) return transforms;
     const mid = (n - 1) / 2;
-    const maxAngle = Math.min(22, n * 2.6);
+    // The thumb dock's fan is flatter: a deep curve tilts and drops the end
+    // cards until a fingertip has 25px of them, and a finger picks the end
+    // card as often as the middle one.
+    const flat = typeof document !== "undefined" && !!document.documentElement?.classList?.contains?.("cc-td");
+    const maxAngle = flat ? Math.min(12, n * 1.6) : Math.min(22, n * 2.6);
+    const curve = flat ? 0.9 : 1.9;
     for (let i = 0; i < n; i++) {
       const pos = i - mid;
       if (hoveredIdx === i) {
         transforms.push({ angle: 0, translateY: -64, scale: 1.36, zIndex: 500 });
       } else {
         const angle = pos * (maxAngle * 2 / Math.max(1, n - 1));
-        const lift  = pos * pos * 1.9;
+        const lift  = pos * pos * curve;
         let   tx    = 0;
         if (hoveredIdx >= 0) { tx = i < hoveredIdx ? -18 : 18; }
         transforms.push({ angle, translateY: lift, translateX: tx, scale: 1, zIndex: i });
@@ -14378,6 +14480,24 @@
       return i;
     }
     return -1;
+  }
+
+  // Where a finger really went down. A touchscreen's click is not where you
+  // touched: the browser slides it onto whatever small clickable thing is
+  // nearby (the next card's payment coin, 16px away), so a hand of cards must
+  // be aimed at by the touch, never by the click it turned into. Measured on
+  // a phone while paying: a quarter of every card's strip chose its
+  // neighbour. preview.css also makes the coins a mark, not a button, on a
+  // touch screen.
+  let _handTouch = null;
+  document.addEventListener("pointerdown", (ev) => {
+    _handTouch = ev.pointerType === "touch" ? { x: ev.clientX, y: ev.clientY, t: Date.now() } : null;
+  }, { capture: true, passive: true });
+  function _handAimPoint(ev) {
+    const p = _handTouch;
+    // Only a click that plainly belongs to that touch: just now, and close by.
+    if (p && Date.now() - p.t < 1200 && Math.abs(ev.clientX - p.x) <= 48 && Math.abs(ev.clientY - p.y) <= 48) return p;
+    return { x: ev.clientX, y: ev.clientY };
   }
 
   // The card element the pointer is really aiming at, or null.
@@ -14471,6 +14591,16 @@
     const room = avail - HAND_EDGE_SLACK - (chip ? chip.offsetWidth + 8 : 0);
     const natural = cardW + (n - 1) * (cardW + HAND_BASE_OVERLAP);
     if (n < 2 || natural <= room) {
+      // On the thumb dock a card is picked by a fingertip, not a pointer, so
+      // spend the spare width on it: up to ~82% of each card showing instead
+      // of the desktop's 30 px sliver.
+      const thumb = document.documentElement?.classList?.contains?.("cc-td");
+      const wide = n >= 2 ? Math.min(cardW * 0.82, (room - cardW) / (n - 1)) : 0;
+      if (thumb && wide > cardW + HAND_BASE_OVERLAP) {
+        const gap = (wide - cardW).toFixed(2) + "px";
+        cards.forEach((c, i) => { c.style.marginLeft = i === 0 ? "" : gap; });
+        return;
+      }
       cards.forEach(c => { c.style.marginLeft = ""; });   // back to the CSS default
       return;
     }
@@ -14504,6 +14634,7 @@
     return Math.ceil(max);
   }
 
+  window.__ccApplyHandLayout = () => { try { applyHandLayout(_handHoverIdx); } catch (_) {} };
   function applyHandLayout(hoveredIdx = -1) {
     const cards = Array.from(document.querySelectorAll(".pv-hand-card[data-entry-uid]"));
     const n = cards.length;
@@ -14815,6 +14946,9 @@
           return;
         }
         // Default: zoom the card (with hand nav + dropdown pre-select)
+        // On the thumb dock a tap picks the card up instead: its Oceans light
+        // up and the next tap plays it (js/thumb-dock.js).
+        try { if (window.__ccThumb && window.__ccThumb.handTap(entryUid, faceUid)) return; } catch (_) {}
         openZoom(faceUid, face.name, face.text, face.species, visible, i);
         _zoomPreselectDropdown(entryUid, faceUid);
       };
@@ -14824,7 +14958,8 @@
         // Route by the shared hit test, never by which element the browser
         // happened to land on. Falls back to this card when the pointer is
         // outside every base quad (keyboard/synthetic clicks carry no coords).
-        const aimed = (ev.clientX || ev.clientY) ? _handCardAt(ev.clientX, ev.clientY) : null;
+        const pt = _handAimPoint(ev);
+        const aimed = (pt.x || pt.y) ? _handCardAt(pt.x, pt.y) : null;
         ((aimed && aimed.__ccHandClick) || onCardClick)(ev);
       });
 
@@ -14846,6 +14981,7 @@
     // apply base fan layout
     applyHandLayout(-1);
     try { updateBottomDockOffset(); } catch (e) {}
+    try { if (window.__ccThumb) window.__ccThumb.sync(); } catch (e) {}
     _prevHandUIDs = newHandUIDs;
     try { window._applyStrategyHighlights && window._applyStrategyHighlights(); } catch (e) {}
   }
@@ -14895,7 +15031,8 @@
       const isBackground = t === document.body || t === document.documentElement ||
                            (t.id && _HAND_FALLTHROUGH_IDS.has(t.id));
       if (!isBackground) return;
-      const aimed = _handCardAt(ev.clientX, ev.clientY);
+      const pt = _handAimPoint(ev);
+      const aimed = _handCardAt(pt.x, pt.y);
       if (aimed && aimed.__ccHandClick) { ev.stopPropagation(); aimed.__ccHandClick(ev); }
     }, true);
 
@@ -21667,6 +21804,12 @@
     let startX = 0, startY = 0, touchId = null;
     // Board-panning state (mobile, overflowing board only)
     let panBox = null, panning = false, panLastY = 0, panLastT = 0, panVel = 0, panRaf = 0;
+    // On the thumb dock the reef is one row that scrolls SIDEWAYS, so a pan
+    // runs along whichever axis the board can move on ("x" or "y").
+    let panAxis = "y", panLastX = 0;
+    const thumbDock = () => document.documentElement.classList.contains("cc-td");
+    const canPanY = (box) => box.scrollHeight > box.clientHeight + 2;
+    const canPanX = (box) => thumbDock() && box.scrollWidth > box.clientWidth + 2;
     let holdTimer = 0, holdArmed = false;
 
     const mobileActive = () =>
@@ -21688,10 +21831,16 @@
       if (!el.closest("#pv-my-board")) return null;
       const box = el.closest("#pv-table");
       if (!box) return null;
-      return box.scrollHeight > box.clientHeight + 2 ? box : null;
+      return canPanY(box) || canPanX(box) ? box : null;
     }
 
-    function stopFling() { if (panRaf) { cancelAnimationFrame(panRaf); panRaf = 0; } }
+    // Scroll snapping would tug against a finger-driven pan (it re-snaps after
+    // every programmatic scroll), so it is off while a pan or glide runs and
+    // back on after, when it settles the reef onto the nearest Ocean.
+    function snapOff(box) { if (box && thumbDock()) box.style.scrollSnapType = "none"; }
+    function snapOn(box) { if (box && box.style.scrollSnapType) box.style.scrollSnapType = ""; }
+    let flingBox = null;
+    function stopFling() { if (panRaf) { cancelAnimationFrame(panRaf); panRaf = 0; snapOn(flingBox); flingBox = null; } }
     function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } }
     function disarmHold() {
       clearHold();
@@ -21701,13 +21850,14 @@
     function fling() {
       // Carry the swipe on with a decaying glide, so the board feels like a
       // normal scrollable surface rather than a stiff drag.
-      const box = panBox;
-      if (!box || Math.abs(panVel) < 0.05) return;
+      const box = panBox, axis = panAxis;
+      if (!box || Math.abs(panVel) < 0.05) { snapOn(box); return; }
       let v = Math.max(-3.5, Math.min(3.5, panVel));  // px/ms, capped
+      flingBox = box;
       const step = () => {
         v *= 0.93;
-        box.scrollTop -= v * 16;
-        if (Math.abs(v) < 0.02) { panRaf = 0; return; }
+        if (axis === "x") box.scrollLeft -= v * 16; else box.scrollTop -= v * 16;
+        if (Math.abs(v) < 0.02) { panRaf = 0; snapOn(box); flingBox = null; return; }
         panRaf = requestAnimationFrame(step);
       };
       panRaf = requestAnimationFrame(step);
@@ -21763,6 +21913,7 @@
     function killGhost() { if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost); ghost = null; }
     function reset() {
       disarmHold();
+      if (!panRaf) snapOn(panBox);   // a cancelled pan must not leave snapping off
       src = null; dt = null; started = false; lastTarget = null; touchId = null;
       panBox = null; panning = false; panVel = 0;
       killGhost();
@@ -21794,7 +21945,7 @@
       // Card among the oceans on a board with more to show? Then this gesture is
       // still undecided: a vertical swipe scrolls, a hold arms the drag.
       panBox = panTarget(d);
-      panning = false; panVel = 0; panLastY = t.clientY; panLastT = Date.now();
+      panning = false; panVel = 0; panLastY = t.clientY; panLastX = t.clientX; panLastT = Date.now(); panAxis = "y";
       holdArmed = false;
       clearHold();
       if (panBox) {
@@ -21814,20 +21965,25 @@
 
       // ── panning the oceans ──
       if (panning) {
-        const now = Date.now(), step = t.clientY - panLastY;
-        panBox.scrollTop -= step;
+        const now = Date.now(), step = panAxis === "x" ? t.clientX - panLastX : t.clientY - panLastY;
+        if (panAxis === "x") panBox.scrollLeft -= step; else panBox.scrollTop -= step;
         const ms = now - panLastT;
         if (ms > 0) panVel = (0.7 * (step / ms)) + (0.3 * panVel);  // px/ms, smoothed
-        panLastY = t.clientY; panLastT = now;
+        panLastY = t.clientY; panLastX = t.clientX; panLastT = now;
         e.preventDefault();
         return;
       }
       if (!started && panBox && !holdArmed) {
-        // A clearly vertical swipe scrolls the board instead of dragging.
-        if (Math.abs(dy) >= MOVE_THRESHOLD && Math.abs(dy) > Math.abs(dx)) {
+        // A clearly vertical swipe scrolls the board instead of dragging; on
+        // the thumb dock so does a clearly sideways one, along the reef.
+        const vert = Math.abs(dy) >= MOVE_THRESHOLD && Math.abs(dy) > Math.abs(dx) && canPanY(panBox);
+        const side = Math.abs(dx) >= MOVE_THRESHOLD && Math.abs(dx) > Math.abs(dy) && canPanX(panBox);
+        if (vert || side) {
           disarmHold();
-          panning = true; panLastY = t.clientY; panLastT = Date.now(); panVel = 0;
-          panBox.scrollTop -= dy;   // pick up the movement already made
+          panAxis = side ? "x" : "y";
+          panning = true; panLastY = t.clientY; panLastX = t.clientX; panLastT = Date.now(); panVel = 0;
+          snapOff(panBox);
+          if (side) panBox.scrollLeft -= dx; else panBox.scrollTop -= dy;   // pick up the movement already made
           e.preventDefault();
           return;
         }
@@ -22150,6 +22306,14 @@
   function fitGameColumn(force) {
     const game = document.getElementById("pv-game");
     if (!game || getComputedStyle(game).display === "none") return;
+    // The thumb dock measures its own screen (js/thumb-dock.js), and nothing
+    // in it is a column to squeeze.
+    if (document.documentElement.classList.contains("cc-td")) {
+      document.documentElement.style.removeProperty("--hand-card-h");
+      document.documentElement.style.removeProperty("--hand-card-w");
+      _fitColKey = "";
+      return;
+    }
     const H = game.clientHeight, W = game.clientWidth;
     if (!H || !W) return;
     const table = document.getElementById("pv-table");
@@ -22285,7 +22449,10 @@
     let h = 0;
     for (const id of ["pv-action-bar", "pv-hand-zone", "pv-spectator-panel"]) {
       const el = document.getElementById(id);
-      if (el && getComputedStyle(el).display !== "none") h += el.offsetHeight;
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      // A fixed bar (the thumb dock's column) is not IN the bottom stack.
+      if (cs.display !== "none" && cs.position !== "fixed") h += el.offsetHeight;
     }
     if (!h) return;
     // On <html>, not on #pv-game: the docks happen to live inside #pv-game
