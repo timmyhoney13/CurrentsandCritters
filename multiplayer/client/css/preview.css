@@ -4179,6 +4179,56 @@
       .wr-human-option { padding-inline: 3px; }
       .wr-btn-text { font-size: 17px; }
     }
+    /* ── A touch screen, or a short one: Start is always on screen ──
+       On a phone held sideways the room is four screens tall and Start Game
+       was at the foot of the third (measured on an iPhone 15: 1119px down a
+       342px screen); on an iPad mini it was half under the bottom edge. So
+       the room looked like it never ended. Start, with Watch instead beside
+       it, is a bar pinned to the bottom of the screen, always one tap away;
+       the room scrolls behind it and ends above it. */
+    @media (max-height: 560px) {
+      #pv-waiting-room {
+        padding-top: max(8px, env(safe-area-inset-top));
+        padding-right: max(10px, env(safe-area-inset-right));
+        padding-left: max(10px, env(safe-area-inset-left));
+      }
+    }
+    @media (max-height: 560px), (pointer: coarse) {
+      #pv-waiting-room {
+        padding-bottom: calc(72px + env(safe-area-inset-bottom));
+        -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+      }
+      #pv-waiting-room .wr-start-row {
+        position: fixed; z-index: 905; left: 0; right: 0; bottom: 0;
+        flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+        padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        background: linear-gradient(180deg, rgba(9,40,86,.55), rgba(9,40,86,.92));
+        border-top: 1px solid rgba(255,255,255,.18);
+        box-shadow: 0 -6px 18px rgba(4,20,46,.28);
+      }
+      #pv-waiting-room .wr-start-row #wr-start-btn {
+        aspect-ratio: auto; height: 52px; flex: 1 1 auto; min-width: 0; max-width: 520px;
+        border-radius: 14px; touch-action: manipulation;
+      }
+      #pv-waiting-room .wr-start-row #wr-start-btn:not(:disabled):hover { transform: none; }
+      #pv-waiting-room .wr-start-row .wr-btn-text { font-size: 16px; }
+      #pv-waiting-room .wr-start-note { flex: 0 0 auto; max-width: none; }
+      #pv-waiting-room #wr-spectate-btn {
+        width: auto; min-height: 44px; white-space: nowrap;
+        background: rgba(255,255,255,.9); color: #1f5aa0; border-color: rgba(255,255,255,.6);
+      }
+      .wr-deck-right { height: auto; }
+      .wr-deck-right .wr-look { flex: 0 0 auto; }
+    }
+    /* A phone held upright has the height and not the width: Start takes
+       the whole bar and Watch instead goes under it, rather than Start's
+       words being squeezed into three lines beside it. */
+    @media (max-width: 520px) and (pointer: coarse) {
+      #pv-waiting-room { padding-bottom: calc(124px + env(safe-area-inset-bottom)); }
+      #pv-waiting-room .wr-start-row { flex-direction: column; align-items: stretch; gap: 6px; }
+      #pv-waiting-room .wr-start-row #wr-start-btn { max-width: none; width: 100%; flex: 0 0 auto; }
+      #pv-waiting-room #wr-spectate-btn { width: 100%; }
+    }
 
     /* ── INVITE A FRIEND SHEET (send the room down the in-game chat) ──
        Deep-ocean panel, because the recipient picker inside it is the SAME
@@ -4293,6 +4343,27 @@
       .wri-sheet { width: 100%; max-height: 92vh; }
       .wri-foot { flex-direction: column-reverse; }
       #wri-copy { flex: 1 1 auto; }
+    }
+    /* A finger, or a phone held sideways: the ✕ is a thumb wide, the boxes are
+       16px (what stops Android zooming in on them; iOS is stopped by the
+       viewport), and the sheet is measured against the screen that is really
+       there (dvh), with the list scrolling inside it and the head and the Send
+       row always on it. */
+    @media (pointer: coarse), (max-height: 560px) {
+      #wr-invite { padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+      .wri-sheet { max-height: min(640px, calc(100vh - 16px)); max-height: min(640px, calc(100dvh - 16px)); }
+      #wri-close { width: 44px; height: 44px; font-size: 18px; margin: -6px -6px 0 0; touch-action: manipulation; }
+      #wri-text, #wri-compose input { font-size: 16px; }
+      .wri-foot button { min-height: 44px; }
+      .wri-recent { min-height: 44px; }
+    }
+    @media (max-height: 560px) {
+      .wri-head { padding: 10px 12px 8px; }
+      .wri-sub { display: none; }
+      .wri-body { padding: 10px 12px; gap: 10px; }
+      .wri-foot { flex-direction: row; padding: 8px 12px; }
+      #wri-copy { flex: 0 0 auto; }
+      #wri-text { min-height: 44px; }
     }
 
     /* ── GUIDE BAR ──────────────────────────────────────────────── */
@@ -6256,6 +6327,54 @@
     @media (max-width: 640px) {
       #pv-chat-panel { width: calc(100vw - 20px); right: 10px; bottom: 64px; height: 70vh; }
     }
+    /* A finger: the header's buttons a thumb can hit, and boxes at 16px (the
+       size under which Android zooms in on a tapped box). */
+    @media (pointer: coarse) {
+      #pv-chat-panel .pvc-hbtn {
+        min-width: 44px; min-height: 44px; box-sizing: border-box;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      #pv-chat-close { font-size: 18px; }
+      #pv-chat-panel input, #pv-chat-panel textarea, #pv-chat-panel select { font-size: 16px; }
+      #pv-chat-hdr { touch-action: manipulation; }
+    }
+    /* A phone held sideways, before the match (the room screen; the table
+       has its own rule): 460px of panel is taller than the screen, and its
+       top, close button and all, went off it. It stands top to bottom
+       instead, inside the notch, wherever a drag had left it. */
+    @media (max-height: 560px) {
+      html:not(.cc-td) #pv-chat-panel {
+        top: max(8px, env(safe-area-inset-top)) !important;
+        bottom: max(8px, env(safe-area-inset-bottom)) !important;
+        right: max(8px, env(safe-area-inset-right)) !important; left: auto !important;
+        height: auto; max-height: none; width: min(380px, calc(100vw - 16px));
+      }
+    }
+    /* Typing on a touch screen, in the room and at the table alike. An iPhone
+       lays its keyboard over the bottom half of the screen without making the
+       page any shorter; thumb-dock.js reads what is still visible above it
+       (html.td-kb, --td-kb-top, --td-kb-h) and the panel fills exactly that,
+       with the message box at its foot. The To row (and the panel's own
+       extras) step aside while a long message is being typed. Written one
+       step stronger than the panel's table and room rules (.open), which
+       come later in this file and would otherwise win. */
+    html.td-kb #pv-chat-panel.open {
+      top: calc(var(--td-kb-top, 0px) + 4px) !important; bottom: auto !important;
+      height: calc(var(--td-kb-h, 100dvh) - 8px); max-height: none;
+    }
+    html.td-kb-text #pv-chat-panel #pv-chat-target-row,
+    html.td-kb-text #pv-chat-panel #pv-chat-emote-tray { display: none !important; }
+    html.td-kb #pv-chat-panel #pv-chat-hdr { padding-top: 0; padding-bottom: 0; }
+    /* What is left over a sideways phone's keyboard is about 150px: the
+       header, the box (one line, it scrolls inside) and whatever messages fit
+       between them. Measured on an iPhone 15: the box had been 30px under the
+       panel's foot. */
+    html.td-kb #pv-chat-panel #pv-chat-messages,
+    html.td-kb #pv-chat-panel #pv-chat-conv-msgs { min-height: 0; padding-top: 4px; padding-bottom: 4px; }
+    html.td-kb #pv-chat-panel #pv-chat-input-row,
+    html.td-kb #pv-chat-panel #pv-chat-conv-input { padding: 4px 8px; }
+    html.td-kb #pv-chat-panel #pv-chat-text,
+    html.td-kb #pv-chat-panel #pv-chat-conv-text { height: 44px; min-height: 44px; max-height: 44px; }
 
     /* ── GAME SUMMARY FULL SCREEN ──────────────────────────────── */
     #pv-endgame-overlay {
@@ -18460,12 +18579,13 @@ body.cc-device-mobile #pv-hand.payment-active .pv-hand-card .pv-pay-discard-btn 
    reach the computer table: every rule starts html.cc-td, and the pieces
    js/thumb-dock.js adds are display:none without it.
 
-     ┌ Menu ─ what to do now ─────────────────────── players ┐
-     │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages│
-     │      │                                         │ Strategy│
-     │ Deck │   your hand                             │ Undo    │
-     │      │                                         │ [ BIG ] │
-     └──────┴─────────────────────────────────────────┴─────────┘
+     ┌ Menu ─ what to do now ──────────────── players, scrolling ┐
+     │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages  │
+     │  ↕   │                                         │ Strategy  │
+     │      │                                         │ Surf's Up │
+     │ Deck │   your hand                             │ Undo      │
+     │      │                                         │ [  BIG  ] │
+     └──────┴─────────────────────────────────────────┴───────────┘
 
    Drawn at the screen's own size, so 44px here is 44 points on the glass.
    thumb-dock.js measures the screen and sets the --td-* sizes on <html>
@@ -18687,7 +18807,9 @@ html.cc-td .gs-btn:hover { transform: none; }
    what you can do now (data-td-title / data-td-hint), with a dot that is
    gold on your turn. */
 html.cc-td #td-top #pv-turn-banner {
-  position: relative; z-index: auto; flex: 1 1 0; min-width: 0; width: auto;
+  /* min-width: the players' strip scrolls rather than take the chip's words
+     (thumb-dock.js reads this number; see CHIP_MIN there). */
+  position: relative; z-index: auto; flex: 1 1 0; min-width: 176px; width: auto;
   height: calc(var(--td-top) - 10px); box-sizing: border-box; margin: 0; inset: auto;
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px;
   padding: 0 14px 0 30px; border-radius: 999px;
@@ -18719,8 +18841,8 @@ html.cc-td #td-top #pv-turn-banner::after {
 }
 html.cc-td #td-top #pv-turn-banner:not(.td-hint-on)::after { display: none; }
 
-/* The players: one chip each, face, name, score. Fewer words as the table
-   fills up (thumb-dock.js picks .td-compact / .td-tiny to fit). */
+/* The players: one chip each, face, name, score, always all three. A full
+   table cuts the names shorter (.td-short) and then scrolls sideways. */
 html.cc-td #td-seats {
   flex: 0 1 auto; min-width: 0; height: 100%;
   display: flex; align-items: center; gap: 4px;
@@ -18802,19 +18924,12 @@ html.cc-td #td-seats .pv-seat-kicked::before {
   background: rgba(122,22,28,.95); color: #ffe1e1; border: 1px solid rgba(255,175,175,.75);
   font-family: "Nunito", sans-serif; font-weight: 900;
 }
-html.cc-td #td-seats.td-tiny .pv-seat-away-badge,
-html.cc-td #td-seats.td-tiny .pv-seat-draw2-btn,
-html.cc-td #td-seats.td-tiny .pv-seat-kicked::before { grid-column: 2; grid-row: 1; }
-/* With only faces showing, the score is a badge on the pill's corner: the
-   tag stops short of it. */
-html.cc-td #td-seats.td-tiny .pv-seat:has(.pv-seat-away-badge, .pv-seat-draw2-btn),
-html.cc-td #td-seats.td-tiny .pv-seat.pv-seat-kicked { grid-template-columns: auto auto; column-gap: 3px; padding-right: 16px; }
-/* There, the two long tags take two short lines ("Draw 2 / Cards"), so a
-   table with several of them still leaves the turn chip its words. */
-html.cc-td #td-seats.td-tiny .pv-seat-draw2-btn {
+/* With names cut short (a full table), the two long tags take two short
+   lines ("Draw 2 / Cards"), so each pill stays narrow and more show. */
+html.cc-td #td-seats.td-short .pv-seat-draw2-btn {
   white-space: normal; max-width: 5.4em; line-height: 1.05; text-align: center; justify-content: center; padding: 0 8px;
 }
-html.cc-td #td-seats.td-tiny .pv-seat-kicked::before {
+html.cc-td #td-seats.td-short .pv-seat-kicked::before {
   white-space: normal; max-width: 5.8em; line-height: 1.05; text-align: center; box-sizing: border-box;
 }
 html.cc-td #td-seats .pv-seat.active-turn {
@@ -18823,17 +18938,24 @@ html.cc-td #td-seats .pv-seat.active-turn {
 }
 html.cc-td #td-seats .pv-seat.active-turn .pv-seat-score { padding: 0; color: #b8791a; background: none; box-shadow: none; }
 html.cc-td #td-seats .pv-seat.active-turn .pv-seat-score::before { color: inherit; }
-html.cc-td #td-seats.td-compact .pv-seat-name { display: none; }
-html.cc-td #td-seats.td-compact .pv-seat { padding-right: 8px; }
-html.cc-td #td-seats.td-tiny .pv-seat-name,
-html.cc-td #td-seats.td-tiny .pv-seat-score { display: none; }
-html.cc-td #td-seats.td-tiny .pv-seat { padding: 2px; grid-template-columns: auto; }
-html.cc-td #td-seats.td-tiny { padding-right: 4px; }
-html.cc-td #td-seats.td-tiny .pv-seat[data-td-pts]:not([data-td-pts=""])::after {
-  content: attr(data-td-pts); position: absolute; right: -4px; bottom: -3px; z-index: 2;
-  min-width: 18px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px;
-  background: #fff; border: 1px solid rgba(200,147,32,.75); color: #8a5c00;
-  font: 900 10.5px/14px "Nunito", sans-serif; text-align: center; pointer-events: none;
+html.cc-td #td-seats.td-short .pv-seat-name { max-width: 58px; }
+html.cc-td #td-seats.td-short .pv-seat { padding-right: 8px; }
+/* More players than fit: the strip scrolls under a thumb, a pill settles
+   where it starts, and whichever end has more players past it fades out
+   (thumb-dock.js sets .td-more-l / .td-more-r as it scrolls). */
+html.cc-td #td-seats { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+html.cc-td #td-seats .pv-seat { scroll-snap-align: start; }
+html.cc-td #td-seats.td-more-r {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent);
+          mask-image: linear-gradient(90deg, #000 calc(100% - 30px), transparent);
+}
+html.cc-td #td-seats.td-more-l {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30px);
+          mask-image: linear-gradient(90deg, transparent, #000 30px);
+}
+html.cc-td #td-seats.td-more-l.td-more-r {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30px, #000 calc(100% - 30px), transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 30px, #000 calc(100% - 30px), transparent);
 }
 
 /* ── 2. The Pool and the Deck: a tray on the left ──────────────────── */
@@ -19039,10 +19161,14 @@ html.cc-td #pv-action-bar > div[style*="flex:1"] { order: 5; flex: 1 1 auto !imp
 html.cc-td #pv-undo-btn { order: 7; }
 html.cc-td #td-back { order: 7; }
 html.cc-td #td-big { order: 9; }
-/* Away and Full Screen are in the Menu here (thumb-dock.js adds them): a
-   phone's dock has the height for the four a thumb needs every turn. */
-html.cc-td #pv-surf-btn,
+/* Surf's Up is in the dock, under Strategy. In the Menu, where it used to
+   be, a player on a phone never found it. Gold while you are Away (the base
+   .is-away rule): coming back is then the thing the table waits on. Full
+   Screen is in the Menu (thumb-dock.js adds it): rarely wanted, and an
+   iPhone cannot do it at all. */
 html.cc-td #pv-fullscreen-btn { display: none !important; }
+html.cc-td #pv-action-bar > #pv-surf-btn { order: 3; color: var(--cr-navy); font-weight: 800; }
+html.cc-td #pv-action-bar > #pv-surf-btn.is-away { color: #3a2600; }
 html.cc-td #pv-action-bar .pv-btn[style*="display: none"],
 html.cc-td #pv-action-bar .pv-btn[style*="display:none"] { display: none !important; }
 html.cc-td #pv-action-bar > #td-back { display: flex; }
@@ -19209,9 +19335,36 @@ html.cc-td #ig-challenge-panel {
   left: var(--td-C0); right: auto; top: calc(var(--td-Y0) + 10px); bottom: auto;
   max-height: calc(100dvh - var(--td-Y0) - var(--td-hand-h) - 30px); overflow-y: auto;
 }
+/* Messages stands beside the dock, top to bottom, and stays there. Its
+   header is the computer's drag handle: on a phone a thumb on the title
+   moved the panel, and once moved it lost its bottom edge and grew past the
+   screen, message box and all. The !important beats the inline position a
+   drag (or one made before this table was on) leaves behind. */
 html.cc-td #pv-chat-panel {
-  right: var(--td-C1); left: auto; bottom: calc(var(--td-sb) + 6px); top: calc(var(--td-Y0) + 6px);
+  right: var(--td-C1) !important; left: auto !important;
+  bottom: calc(var(--td-sb) + 6px) !important; top: calc(var(--td-Y0) + 6px) !important;
   height: auto; max-height: none; width: min(380px, calc(100vw - var(--td-C0) - var(--td-C1)));
+}
+html.cc-td #pv-chat-hdr { cursor: default; touch-action: manipulation; }
+/* A tap anywhere off Messages or Friend Messages closes it (thumb-dock.js
+   lays these clear layers under each one, as the Menu has). */
+.td-panel-scrim { display: none; }
+html.cc-td.td-chat-open #td-chat-scrim,
+html.cc-td.td-drawer-open #td-drawer-scrim {
+  display: block; position: fixed; inset: 0; background: transparent;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: none;
+}
+html.cc-td #td-chat-scrim { z-index: 1849; }
+html.cc-td #td-drawer-scrim { z-index: 9699; background: rgba(8,30,55,.28); }
+/* Friend Messages, if it is ever over the table: inside the notch and the
+   home bar, and with a close button a thumb can find in every mode. */
+html.cc-td #cc-msg-drawer:not(.ccm-page) {
+  width: min(420px, calc(100vw - var(--td-C0))); max-width: none;
+  padding: var(--td-st) var(--td-sr) var(--td-sb) 0; box-sizing: border-box;
+}
+html.cc-td #cc-msg-drawer:not(.ccm-page) .ccm-close {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; font-size: 20px;
 }
 /* An iPhone zooms the whole page when a box under 16px is tapped. At 16px
    the message box also shows its font, which for a textarea is the
@@ -19225,7 +19378,7 @@ html.cc-td #pv-chat-panel select { font-size: 16px; min-height: 44px; font-famil
 html.cc-td #pv-chat-panel { background: linear-gradient(160deg, #163a76 0%, #0c224c 100%); }
 html.cc-td #pv-chat-hdr { padding-top: 4px; padding-bottom: 4px; }
 html.cc-td #pv-chat-panel .pvc-hbtn {
-  min-width: 40px; min-height: 40px; box-sizing: border-box;
+  min-width: 44px; min-height: 44px; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center;
 }
 html.cc-td #pv-chat-close { font-size: 18px; }
@@ -19354,7 +19507,7 @@ html.cc-rotate-gate-on #cc-rotate-gate {
 @media (prefers-reduced-motion: reduce) {
   #cc-rotate-gate .ccr-phone { animation: none; transform: rotate(-90deg); }
 }
-/* Away and Full Screen, in the Menu on the thumb dock only. */
+/* Full Screen, in the Menu on the thumb dock only (Surf's Up is on the dock itself). */
 #pv-menu-drop .td-menu-item { display: none; }
 html.cc-td #pv-menu-drop .td-menu-item:not([style*="none"]) { display: block; }
 

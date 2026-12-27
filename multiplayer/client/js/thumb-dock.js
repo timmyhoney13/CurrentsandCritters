@@ -5,15 +5,17 @@
  * way) and puts .cc-td on <html>. preview.css ("THE THUMB DOCK") lays the
  * table out. This file is the part a stylesheet cannot do:
  *
- *   ┌ Menu ─ what to do now ─────────────────────── players ┐
- *   │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages│
- *   │      │                                         │ Strategy│
- *   │ Deck │   your hand                             │ Undo    │
- *   │      │                                         │ [ BIG ] │
- *   └──────┴─────────────────────────────────────────┴─────────┘
+ *   ┌ Menu ─ what to do now ──────────────── players, scrolling ┐
+ *   │ Pool │   your Oceans, one row, paged ‹ ›       │ Messages  │
+ *   │  ↕   │                                         │ Strategy  │
+ *   │      │                                         │ Surf's Up │
+ *   │ Deck │   your hand                             │ Undo      │
+ *   │      │                                         │ [  BIG  ] │
+ *   └──────┴─────────────────────────────────────────┴───────────┘
  *
  *   1. FIT. Every size is measured from the screen it is on, so the Oceans
- *      are exactly one row tall and nothing scrolls but the reef.
+ *      are exactly one row tall. The reef scrolls sideways, the Pool up and
+ *      down and the players sideways; nothing else moves.
  *   2. TAP A CARD, TAP AN OCEAN. Tapping a card in your hand picks it up: the
  *      card bar shows it (and which half, for a two-sided card) and every
  *      Ocean it can go on glows. Tap one and you pay for it from your hand;
@@ -160,6 +162,7 @@
     // back where they were when it is off.
     ui.top = el("div", "td-top"); ui.top.id = "td-top";
     ui.seats = el("div", "td-seats"); ui.seats.id = "td-seats";
+    ui.seats.addEventListener("scroll", seatEdges, { passive: true });
     ui.top.appendChild(ui.seats);
     // While the Menu is open, a tap anywhere else only closes it. This clear
     // layer, above everything on the table and below the Menu, takes that
@@ -268,23 +271,21 @@
       info.parentNode.insertBefore(ui.zoomGo, info.nextSibling);
     }
 
-    // Away (Surf's Up) and Full Screen move from the dock into the Menu:
-    // the dock keeps the four a thumb needs every turn. Each item presses
-    // the real button, so nothing about them changes but where they are.
+    // Full Screen moves from the dock into the Menu. Surf's Up stays in the
+    // dock, under Strategy: in the Menu a player on a phone never found it.
+    // The Menu item presses the real button, so nothing about Full Screen
+    // changes but where it is.
     var drop = $("pv-menu-drop"), after = $("pv-menu-settings-btn");
     if (drop) {
-      ui.mSurf = el("button", "pv-menu-item td-menu-item"); ui.mSurf.id = "td-menu-surf"; ui.mSurf.type = "button";
       ui.mFull = el("button", "pv-menu-item td-menu-item"); ui.mFull.id = "td-menu-full"; ui.mFull.type = "button";
       var at = after && after.parentNode === drop ? after.nextSibling : null;
-      drop.insertBefore(ui.mFull, at); drop.insertBefore(ui.mSurf, ui.mFull);
-      [[ui.mSurf, "pv-surf-btn"], [ui.mFull, "pv-fullscreen-btn"]].forEach(function (p) {
-        p[0].addEventListener("click", function (e) {
-          e.stopPropagation();
-          var real = $(p[1]); if (real && !real.disabled) real.click();
-          var d = $("pv-menu-drop"), mb = $("pv-menu-btn");
-          if (d && d.classList.contains("open") && mb) mb.click();
-          setTimeout(paintMenu, 400);
-        });
+      drop.insertBefore(ui.mFull, at);
+      ui.mFull.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var real = $("pv-fullscreen-btn"); if (real && !real.disabled) real.click();
+        var d = $("pv-menu-drop"), mb = $("pv-menu-btn");
+        if (d && d.classList.contains("open") && mb) mb.click();
+        setTimeout(paintMenu, 400);
       });
       var mb = $("pv-menu-btn"); if (mb) mb.addEventListener("click", function () { setTimeout(paintMenu, 0); });
     }
@@ -310,7 +311,38 @@
       });
     }
 
-    window.addEventListener("resize", function () { if (on()) { fit(); sync(); } });
+    // ── The two message panels ────────────────────────────────────────
+    // The game's chat (Messages) and the Friend Messages drawer each lie over
+    // the table. A tap anywhere off one closes it, on the same kind of clear
+    // layer the Menu uses, so a panel can never be left covering the dock
+    // with no way out but a small corner button.
+    ui.chatScrim = el("div", "td-panel-scrim"); ui.chatScrim.id = "td-chat-scrim";
+    ui.drawerScrim = el("div", "td-panel-scrim"); ui.drawerScrim.id = "td-drawer-scrim";
+    [ui.chatScrim, ui.drawerScrim].forEach(function (s) { s.setAttribute("aria-hidden", "true"); document.body.appendChild(s); });
+    ui.chatScrim.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var x = $("pv-chat-close"); if (x) x.click();
+    });
+    ui.drawerScrim.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var x = $("ccm-close"), d = $("cc-msg-drawer");
+      if (x) x.click(); else if (d) d.classList.remove("open");
+    });
+    var watchOpen = function (id, cls) {
+      var p = $(id); if (!p || !window.MutationObserver) return;
+      // The drawer mounted as the home screen's Messages page is not over
+      // the table, so it does not count.
+      var paint = function () { root.classList.toggle(cls, p.classList.contains("open") && !p.classList.contains("ccm-page")); };
+      new MutationObserver(paint).observe(p, { attributes: true, attributeFilter: ["class"] });
+      paint();
+    };
+    watchOpen("pv-chat-panel", "td-chat-open");
+    watchOpen("cc-msg-drawer", "td-drawer-open");
+
+    window.addEventListener("resize", function () {
+      if (!on() || root.classList.contains("td-kb")) return;
+      fit(); sync();
+    });
     // The chip's words and the players' chips are measured in Cinzel and
     // Nunito: measure again once they have loaded.
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { seatKey = ""; if (on()) sync(); });
@@ -620,32 +652,53 @@
       && acts().some(function (a) { return a.kind === "draw"; }));
     paintMenu();
   }
-  // The players' chips: names while they fit, then scores only, then faces
-  // that still wear their points (a badge, from data-td-pts). The turn chip
-  // beside them keeps CHIP_MIN, room for its short words ("Tap 2 cards to
-  // pay"); everything past that goes to the players. 176 px is the widest
-  // short line measured in the chip's fonts ("YOUR FINAL TURN", 128 px) plus
-  // its 46 px of padding and border.
-  var seatKey = "", CHIP_MIN = 176;
+  // The players' chips: every one keeps its face, its name and its score.
+  // While they fit, names run to 84px; past that they are cut shorter; and
+  // past THAT the strip scrolls sideways under a thumb, with a fade on the
+  // side there is more of. (It used to drop the names, then the scores, and
+  // a table of eight was a row of faces nobody could tell apart.) The turn
+  // chip beside them keeps CHIP_MIN, room for its short words ("Tap 2 cards
+  // to pay"): 176 px is the widest short line measured in the chip's fonts
+  // ("YOUR FINAL TURN", 128 px) plus its 46 px of padding and border. The
+  // stylesheet holds it there (the chip's min-width), and that is the number
+  // read here; CHIP_MIN is only the fallback.
+  var seatKey = "", CHIP_MIN = 176, lastActive = "";
   function fitSeats() {
     var s = ui.seats; if (!s || !ui.top) return;
     var seats = s.querySelectorAll(".pv-seat:not(.pv-seat-empty)");
-    [].forEach.call(seats, function (x) {
-      var sc = x.querySelector(".pv-seat-score");
-      var m = sc && /-?\d+/.exec(sc.textContent || "");
-      var v = m ? m[0] : "";
-      if (x.dataset.tdPts !== v) x.dataset.tdPts = v;
-    });
     var key = ui.top.clientWidth + ":" + [].map.call(seats, function (x) { return x.textContent.length; }).join(",");
-    if (key === seatKey) return;
-    seatKey = key;
-    s.classList.remove("td-compact", "td-tiny");
-    var menu = ui.top.querySelector(".pv-menu-wrap");
-    var cs = getComputedStyle(ui.top);
-    var room = ui.top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
-      - 2 * (parseFloat(cs.columnGap) || 0) - (menu ? menu.offsetWidth : 0) - CHIP_MIN;
-    if (s.scrollWidth > room) s.classList.add("td-compact");
-    if (s.scrollWidth > room) { s.classList.remove("td-compact"); s.classList.add("td-tiny"); }
+    if (key !== seatKey) {
+      seatKey = key;
+      s.classList.remove("td-short");
+      var menu = ui.top.querySelector(".pv-menu-wrap"), chip = $("pv-turn-banner");
+      var cs = getComputedStyle(ui.top);
+      var room = ui.top.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+        - 2 * (parseFloat(cs.columnGap) || 0) - (menu ? menu.offsetWidth : 0)
+        - ((chip && parseFloat(getComputedStyle(chip).minWidth)) || CHIP_MIN);
+      if (s.scrollWidth > room) s.classList.add("td-short");
+    }
+    // Whose turn it is comes into view when the turn moves, and only then,
+    // so a player scrolling the strip is never pulled back.
+    var act = s.querySelector(".pv-seat.active-turn");
+    var who = act ? String(act.dataset.seatIndex || act.id || act.textContent) : "";
+    if (who !== lastActive) {
+      lastActive = who;
+      if (act && s.scrollWidth > s.clientWidth + 1) {
+        var r = act.getBoundingClientRect(), sr = s.getBoundingClientRect();
+        if (r.left < sr.left + 4 || r.right > sr.right - 4) {
+          var x = s.scrollLeft + (r.left - sr.left) - (sr.width - r.width) / 2;
+          try { s.scrollTo({ left: Math.max(0, x), behavior: "smooth" }); } catch (_) { s.scrollLeft = x; }
+        }
+      }
+    }
+    seatEdges();
+  }
+  // The fade on whichever end of the strip has more players past it.
+  function seatEdges() {
+    var s = ui && ui.seats; if (!s) return;
+    var max = s.scrollWidth - s.clientWidth;
+    s.classList.toggle("td-more-l", max > 1 && s.scrollLeft > 2);
+    s.classList.toggle("td-more-r", max > 1 && s.scrollLeft < max - 2);
   }
   function sameAct(a, s) {
     return a.kind === s.kind && num(a.card_uid) === num(s.card_uid) && faceOf(a) === faceOf(s)
@@ -842,15 +895,13 @@
     ui.payStarT1.textContent = t1; ui.payStarT2.textContent = t2;
   }
 
-  // The Menu's copies of Away and Full Screen say what the real ones say,
-  // and Full Screen is only offered where the browser can do it (an iPhone
-  // cannot: it would only ever answer "blocked").
+  // The Menu's copy of Full Screen says what the real one says, and is only
+  // offered where the browser can do it (an iPhone cannot: it would only ever
+  // answer "blocked").
   function paintMenu() {
-    if (!ui || !ui.mSurf) return;
-    var surf = $("pv-surf-btn"), full = $("pv-fullscreen-btn");
+    if (!ui || !ui.mFull) return;
+    var full = $("pv-fullscreen-btn");
     var fsOk = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-    ui.mSurf.textContent = surf ? (surf.textContent || "").trim() : "";
-    ui.mSurf.style.display = surf && surf.style.display !== "none" ? "" : "none";
     ui.mFull.textContent = full ? (full.textContent || "").replace(/^\W+/, "").trim() : "";
     ui.mFull.style.display = full && full.style.display !== "none" && fsOk ? "" : "none";
   }
@@ -908,6 +959,37 @@
     try { var b2 = B(); if (b2) b2.rerender(); } catch (_) {}
   }
   window.ccOnThumbDockChange = setOn;
+
+  // ── The keyboard ──────────────────────────────────────────────────
+  // An iPhone lays its keyboard over the bottom half of the screen without
+  // making the page any shorter, and that is where the message box is. While
+  // the box in Messages has focus, the panel is laid out in what can still be
+  // seen above the keyboard (window.visualViewport), with the box at its foot;
+  // and the table is not re-fitted to the sliver that is left. This runs on
+  // any touch screen, at the table and in the room before it, so it is set up
+  // here and not with the dock.
+  (function watchKeyboard() {
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var full = vv.height;
+    var kb = function () {
+      var f = document.activeElement;
+      var box = !!(f && f.closest && /^(INPUT|TEXTAREA)$/.test(f.tagName) && f.closest("#pv-chat-panel"));
+      if (!box) full = vv.height;
+      var lost = Math.max(full - vv.height, (window.innerHeight || 0) - vv.height);
+      var up = box && lost > 80 && (on() || !!window.CC_IS_MOBILE);
+      root.classList.toggle("td-kb", up);
+      root.classList.toggle("td-kb-text", up && f.tagName === "TEXTAREA");
+      if (up) {
+        root.style.setProperty("--td-kb-top", Math.round(vv.offsetTop) + "px");
+        root.style.setProperty("--td-kb-h", Math.round(vv.height) + "px");
+      }
+    };
+    vv.addEventListener("resize", kb);
+    vv.addEventListener("scroll", kb);
+    document.addEventListener("focusin", kb);
+    document.addEventListener("focusout", function () { setTimeout(kb, 60); });
+  })();
 
   window.__ccThumb = {
     on: on, sync: sync, fit: fit, handTap: handTap, boardTap: boardTap, poolTap: poolTap,

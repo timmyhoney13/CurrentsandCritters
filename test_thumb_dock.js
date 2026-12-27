@@ -62,6 +62,16 @@ check("the four dialogs above #pv-game > * float again",
   /#pv-game > #move-confirm-modal, #pv-game > #end-turn-modal \{ position: fixed;/.test(CSS) && /#pv-game > #pv-afk-modal \{ position: fixed;/.test(CSS));
 check("the page cannot slide sideways", /html\.cc-td #pv-game \{[^}]*overflow: clip;/.test(CSS));
 check("a sideways swipe on the reef scrolls it", /const canPanX = \(box\) => thumbDock\(\) && box\.scrollWidth > box\.clientWidth \+ 2;/.test(APP));
+// What an iPhone did on 2026-12-26 that a computer never shows.
+check("a swipe on the Pool scrolls it, on the dock", /if \(thumbDock\(\)\) \{\s*const pool = el\.closest\("#pv-pool-wrap"\);\s*if \(pool\) return canPanY\(pool\) \? pool : null;/.test(APP));
+check("an iPhone does not zoom in on a tapped box (maximum-scale=1, iOS only)",
+  /var IOS = \/iP\(hone\|ad\|od\)\//.test(DEV) && /if \(IOS\) \{\s*NORMAL \+= ", maximum-scale=1\.0";/.test(DEV));
+check("the invite sheet opens no keyboard on a touch screen", /if \(_wriCompose && !window\.CC_IS_MOBILE\) _wriCompose\.focus\(\);/.test(APP));
+check("the chat left open in the room stays behind on a touch screen", /if \(window\.CC_IS_MOBILE && _chatPanelOpen\) pvcClosePanel\(\);/.test(APP));
+check("the room's Start is pinned on screen on a touch or short screen",
+  /@media \(max-height: 560px\), \(pointer: coarse\) \{[\s\S]{0,400}#pv-waiting-room \.wr-start-row \{\s*position: fixed;/.test(CSS));
+check("Surf's Up is on the dock, not in the Menu", /html\.cc-td #pv-action-bar > #pv-surf-btn \{/.test(CSS) && !/td-menu-surf/.test(DOCK));
+check("the turn chip keeps its words beside a full table", /html\.cc-td #td-top #pv-turn-banner \{[^}]*min-width: 176px;/.test(CSS));
 if (process.argv[2] === "source") done();
 
 // ── 2. PLAY ───────────────────────────────────────────────────────────────
@@ -100,12 +110,13 @@ const HELP = `window.__t = {
 // panel, buttons a thumb can hit, words that can be read, cards apart.
 const LAYOUT = `(function(){ var o=[], t=window.__t, W=innerWidth, H=innerHeight; function q(s){return document.querySelector(s);} function R(e){ return e.getBoundingClientRect(); }
   ["#td-top","#pv-menu-btn","#pv-turn-banner","#pv-action-bar","#td-big","#pv-hand-zone","#pv-table"].forEach(function(s){ if(!t.vis(q(s))) o.push("missing "+s); });
-  ["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar","#td-big","#pv-chat-btn","#pv-help-btn","#pv-undo-btn"].forEach(function(s){ var e=q(s); if(!t.vis(e)) return; var b=R(e); if(b.left<-1||b.top<-1||b.right>W+1||b.bottom>H+1) o.push("off screen "+s); });
+  ["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar","#td-big","#pv-chat-btn","#pv-help-btn","#pv-surf-btn","#pv-undo-btn"].forEach(function(s){ var e=q(s); if(!t.vis(e)) return; var b=R(e); if(b.left<-1||b.top<-1||b.right>W+1||b.bottom>H+1) o.push("off screen "+s); });
   var ps=["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar"].map(q).filter(t.vis.bind(t));
   for (var i=0;i<ps.length;i++) for (var j=i+1;j<ps.length;j++){ var a=R(ps[i]), b=R(ps[j]); if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1) o.push("overlap "+ps[i].id+" "+ps[j].id); }
   var tb=R(q("#pv-table")); ["#pv-center-strip","#td-cardbar","#pv-payment-mode-bar"].map(q).filter(t.vis.bind(t)).forEach(function(s){ if(tb.left<R(s).right-2) o.push("reef under "+s.id); });
   if (tb.right > R(q("#pv-action-bar")).left+2) o.push("reef under the dock");
-  ["#pv-menu-btn","#pv-chat-btn","#pv-help-btn","#pv-undo-btn","#td-back","#td-big","#pv-draw-deck"].forEach(function(s){ var b=t.box(s); if(b&&(b.w<40||b.h<34||!b.hit)) o.push("small or covered "+s+" "+b.w+"x"+b.h); });
+  if (!t.vis(q("#pv-surf-btn"))) o.push("no Surf's Up on the dock");
+  ["#pv-menu-btn","#pv-chat-btn","#pv-help-btn","#pv-surf-btn","#pv-undo-btn","#td-back","#td-big","#pv-draw-deck"].forEach(function(s){ var b=t.box(s); if(b&&(b.w<40||b.h<34||!b.hit)) o.push("small or covered "+s+" "+b.w+"x"+b.h); });
   document.querySelectorAll("#td-top *, #pv-action-bar *, #pv-center-strip *, #td-cardbar *, #pv-payment-mode-bar *").forEach(function(e){ if(e.id==="pv-turn-banner"||!t.vis(e)) return;
     if(![].some.call(e.childNodes,function(n){return n.nodeType===3&&n.textContent.trim();})) return; var f=parseFloat(getComputedStyle(e).fontSize); if(f<10.5) o.push("tiny "+f+"px "+(e.id||e.className)); });
   var xs=[].map.call(document.querySelectorAll("#pv-hand .pv-hand-card[data-entry-uid]"),function(e){var b=e.getBoundingClientRect(); return (b.left+b.right)/2;}); /* centres: a tilted card's box edge jumps at the middle of the fan */ for(var k=1;k<xs.length;k++) if(xs[k]-xs[k-1]<30){ o.push("hand cards "+Math.round(xs[k]-xs[k-1])+"px apart"); break; }
@@ -120,7 +131,13 @@ const LAYOUT = `(function(){ var o=[], t=window.__t, W=innerWidth, H=innerHeight
   var bn=q("#pv-turn-banner"), cv=document.createElement("canvas").getContext("2d"), bcs=getComputedStyle(bn), room=bn.clientWidth-parseFloat(bcs.paddingLeft)-parseFloat(bcs.paddingRight);
   [["::before",bn.dataset.tdTitle],["::after",bn.classList.contains("td-hint-on")?bn.dataset.tdHint:""]].forEach(function(p){ if(!p[1]) return; var cs=getComputedStyle(bn,p[0]); cv.font=cs.fontStyle+" "+cs.fontWeight+" "+cs.fontSize+" "+cs.fontFamily;
     var w=cv.measureText(p[1]).width+(parseFloat(cs.letterSpacing)||0)*p[1].length; if(w>room+1) o.push("chip line cut: "+p[1]); });
-  var sts=q("#td-seats"); if (t.vis(sts) && sts.scrollWidth > sts.clientWidth+1) o.push("players cut off: "+sts.scrollWidth+" in "+sts.clientWidth);
+  /* More players than fit: the strip scrolls, says so with a fade on the side
+     there is more of, and every chip keeps its name. */
+  var sts=q("#td-seats"); if (t.vis(sts) && sts.scrollWidth > sts.clientWidth+1) {
+    if (getComputedStyle(sts).overflowX !== "auto") o.push("players cut off, and the strip does not scroll");
+    if (!sts.classList.contains("td-more-r") && !sts.classList.contains("td-more-l")) o.push("players past the edge with no fade to say so");
+  }
+  if (t.vis(sts)) [].forEach.call(sts.querySelectorAll(".pv-seat:not(.pv-seat-empty)"), function(c){ if(!t.vis(c.querySelector(".pv-seat-name"))) o.push("a player chip with no name"); });
   document.querySelectorAll("#td-seats .pv-seat-me-badge").forEach(function(e){ if(!t.vis(e)) return; var r=R(e), nm=e.parentElement.querySelector(".pv-seat-name");
     if (t.vis(nm) && r.right > R(nm).left+0.5) o.push("YOU covers the name");
     for (var a=e.parentElement; a && a!==document.body; a=a.parentElement){ var cs=getComputedStyle(a); if(cs.overflowX!=="visible"||cs.overflowY!=="visible"){ var ar=R(a); if(r.top<ar.top-0.5||r.left<ar.left-0.5||r.right>ar.right+0.5) o.push("YOU clipped"); break; } } });
@@ -205,18 +222,35 @@ async function play(name, dev, bots) {
     const m = await c.json(`(function(){ var d=document.getElementById("pv-menu-drop"), r=d.getBoundingClientRect(); function shown(id){ var e=document.getElementById(id); return e && getComputedStyle(e).display!=="none" ? e.textContent.trim() : ""; }
       return { open: d.classList.contains("open"), fits: r.bottom<=innerHeight+1 && r.right<=innerWidth+1 && r.left>=-1, surf: shown("td-menu-surf"), full: shown("td-menu-full"), fsOk: !!(document.fullscreenEnabled||document.webkitFullscreenEnabled), bg: getComputedStyle(d).backgroundImage }; })()`);
     check("the Menu opens on screen, solid", m && m.open && m.fits && /gradient/.test(m.bg), JSON.stringify(m));
-    check("with Away and Full Screen in it", m && /surf/i.test(m.surf) && (m.full || !m.fsOk), JSON.stringify(m));
+    check("with Full Screen in it (Surf's Up is on the dock)", m && !m.surf && (m.full || !m.fsOk), JSON.stringify(m));
     await calm();
     check("a tap outside closes it", !(await c.eval(`document.getElementById("pv-menu-drop").classList.contains("open")`)));
     await tapOn(`"#pv-chat-btn"`); await sleep(800);
     const ch = await c.json(`(function(){ var p=document.getElementById("pv-chat-panel"), r=p.getBoundingClientRect(); return { open: p.classList.contains("open") && r.width>0, fits: r.left>=-1 && r.top>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1, r:[r.left,r.top,r.right,r.bottom].map(Math.round) }; })()`);
     check("Messages opens on the screen", ch && ch.open && ch.fits, JSON.stringify(ch));
+    check("its close is a thumb wide", !!(await c.eval(`(function(){ var b=window.__t.box("#pv-chat-close"); return b && b.w>=44 && b.h>=44 && b.on && b.hit; })()`)));
     await tapOn(`"#pv-chat-close"`); await sleep(500);
+    check("the close closes it", !(await c.eval(`document.getElementById("pv-chat-panel").classList.contains("open")`)));
+    await tapOn(`"#pv-chat-btn"`); await sleep(700);
+    { const r = await c.json(`(function(){ var p=document.getElementById("pv-chat-panel").getBoundingClientRect(), t=document.getElementById("pv-table").getBoundingClientRect(); return [Math.round(t.left+20), Math.round(t.top+t.height/2)]; })()`);
+      await touch(r[0], r[1]); await sleep(500); }
+    check("and so does a tap off it", !(await c.eval(`document.getElementById("pv-chat-panel").classList.contains("open")`)));
+    if (await c.eval(`(function(){ var p=document.getElementById("pv-pool-wrap"); return !!p && p.scrollHeight > p.clientHeight + 4 && !!p.querySelector(".pv-pool-card"); })()`)) {
+      await c.eval(`(function(){ window.__tdDrags=0; document.addEventListener("dragstart", function(){ window.__tdDrags++; }, true); document.getElementById("pv-pool-wrap").scrollTop = 0; })()`);
+      const p0 = await c.json(`(function(){ var b=document.getElementById("pv-pool-wrap").getBoundingClientRect(); return [Math.round(b.left+b.width/2), Math.round(b.top+b.height*0.75), Math.round(b.top+b.height*0.15)]; })()`);
+      await c.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p0[0], y: p0[1], radiusX: 6, radiusY: 6, id: 1 }] });
+      for (let i = 1; i <= 10; i++) { await sleep(22); await c.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: p0[0], y: p0[1] + (p0[2] - p0[1]) * i / 10, radiusX: 6, radiusY: 6, id: 1 }] }); }
+      await c.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(900);
+      const sw = await c.json(`({ top: document.getElementById("pv-pool-wrap").scrollTop, drags: window.__tdDrags })`);
+      check("a swipe up the Pool scrolls it, and picks nothing up", sw && sw.top > 0 && sw.drags === 0, JSON.stringify(sw));
+      // Back to the top, so the card read next is one a player can see.
+      await c.eval(`document.getElementById("pv-pool-wrap").scrollTop = 0`); await sleep(1500);
+    }
     if (await c.eval(`!!document.querySelector("#pv-pool-wrap .pv-pool-card")`)) {
       const h0 = (await c.json("window.__t.hand()")).length;
-      await tapOn(`"#pv-pool-wrap .pv-pool-card"`); await sleep(900);
+      const tapped = await tapOn(`"#pv-pool-wrap .pv-pool-card"`); await sleep(900);
       const z = await c.json(`({ open: document.getElementById("pv-zoom-modal").classList.contains("open"), go: window.__t.box("#td-zoom-go") })`);
-      check("tapping a Pool card reads it, with Draw this card to press", z && z.open && z.go && z.go.on && z.go.hit && z.go.h >= 40 && (await c.json("window.__t.hand()")).length === h0, JSON.stringify(z));
+      check("tapping a Pool card reads it, with Draw this card to press", tapped && z && z.open && z.go && z.go.on && z.go.hit && z.go.h >= 40 && (await c.json("window.__t.hand()")).length === h0, JSON.stringify(Object.assign({ tapped }, z)));
       await tapOn(`"#pv-zoom-close"`); await sleep(500);
     }
     const dlg = await c.json(`[["move-confirm-modal","open"],["end-turn-modal","open"],["pv-afk-modal","open"]].map(function(p){ var e=document.getElementById(p[0]); e.classList.add(p[1]); var r=e.getBoundingClientRect(), f=getComputedStyle(e).position; e.classList.remove(p[1]); return f==="fixed" && r.width>=innerWidth-1 && r.height>=innerHeight-1 ? "" : p[0]+" "+f; }).filter(Boolean).join(", ")`);
@@ -259,5 +293,6 @@ process.on("exit", cleanup); ["SIGINT", "SIGTERM", "SIGALRM"].forEach(g => proce
   check("the game server came up", !!(await waitFor(async () => /"ok"\s*:\s*true/.test(await get(`http://127.0.0.1:${GAME}/api/health`)), 60000)));
   await play("iPhone 15 in Safari, sideways", { w: 852, h: 342, sw: 852, sh: 393, phone: true, insets: { left: 59, right: 59, bottom: 21 } }, 3);
   await play("iPad Air in Safari, sideways", { w: 1180, h: 770, sw: 1180, sh: 820, insets: { bottom: 20 } }, 5);
+  await play("iPhone SE in Safari, sideways, a full table", { w: 667, h: 320, sw: 667, sh: 375 }, 7);
   done();
 })().catch(e => { console.error(e); process.exit(1); });

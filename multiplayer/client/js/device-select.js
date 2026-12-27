@@ -159,6 +159,19 @@
   (function () {
     var meta = document.querySelector('meta[name="viewport"]');
     var NORMAL = "width=device-width, initial-scale=1.0";
+    // iPhone and iPad Safari zoom the whole page in when a box with text
+    // under 16px is tapped, and leave it zoomed after: the sign-in, the room
+    // chat and the invite sheet all did it, and a zoomed sideways phone has
+    // its close buttons off the screen. maximum-scale=1 stops that zoom and
+    // nothing else: since iOS 10 Safari lets a player pinch-zoom regardless.
+    // Only iOS gets it, because Android Chrome would honour it and lose pinch.
+    // iPadOS reports itself as a Mac, hence the touch-points test.
+    var IOS = /iP(hone|ad|od)/.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+    if (IOS) {
+      NORMAL += ", maximum-scale=1.0";
+      if (meta && meta.getAttribute("content") === "width=device-width, initial-scale=1.0") meta.setAttribute("content", NORMAL);
+    }
     var ZOOM_OUT_TABLET = 1.9;   // tablets: show ~1.9x more by default
     var ZOOM_OUT_PHONE  = 1.5;   // phones: a gentler zoom-out so text stays legible
     var MAX_ZOOM_MULT   = 3;     // how far past the overview a player may pinch in

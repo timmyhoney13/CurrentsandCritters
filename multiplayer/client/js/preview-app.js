@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-26.1";
+  const APP_BUILD   = "2026-12-26.2";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -4253,7 +4253,10 @@
     wrap.style.display = "flex";
     wrap.classList.add("open");
     wrap.setAttribute("aria-hidden", "false");
-    if (_wriCompose) _wriCompose.focus();
+    // A mouse gets the cursor in the friend box at once. A finger does not:
+    // on a phone that would open the keyboard over the sheet the moment it
+    // appears, hiding the Recent list and the way out. A tap on the box does it.
+    if (_wriCompose && !window.CC_IS_MOBILE) _wriCompose.focus();
   }
 
   function wrInviteClose() {
@@ -21518,6 +21521,10 @@
     handle.addEventListener("pointerdown", (e) => {
       // Don't start a drag from a button or while selecting text in the title.
       if (e.target.closest("button")) return;
+      // Nor on the thumb dock, where the panel has one place, beside the dock:
+      // a thumb resting on the title dragged it, and a dragged panel lost its
+      // bottom edge and grew past the screen, message box and all.
+      if (document.documentElement.classList.contains("cc-td")) return;
       const r = panel.getBoundingClientRect();
       dragging = true; sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
       panel.classList.add("dragging");
@@ -21793,9 +21800,12 @@
   // from and the bottom oceans were unreachable. Now, ONLY when the oceans
   // actually overflow, a vertical swipe that starts on an ocean card pans the
   // board (with a fling), and press-and-hold arms the drag instead. A board
-  // that fits behaves exactly as it always did: instant drag, no hold. Pool
-  // cards and hand cards are never intercepted, so playing and drawing keep
-  // their instant drag in every direction.
+  // that fits behaves exactly as it always did: instant drag, no hold. Hand
+  // cards are never intercepted, so playing keeps its instant drag in every
+  // direction. Pool cards are, but only on the thumb dock, where the Pool is
+  // its own column that scrolls up and down: there, as on the reef, a swipe
+  // scrolls it and press-and-hold drags (the Pool is all cards, so with an
+  // instant drag there was nowhere to swipe it from).
   // ═══════════════════════════════════════════════════════════════
   (function setupTouchDrag() {
     const MOVE_THRESHOLD = 8; // px before a touch becomes a drag (taps fall through)
@@ -21825,9 +21835,14 @@
 
     // The board scroller under this element, but ONLY when it has somewhere to
     // scroll and only for cards sitting among the oceans (#pv-my-board). Pool
-    // cards live in the same scroller and must keep their instant drag.
+    // cards live in the same scroller on the computer table and keep their
+    // instant drag there; on the thumb dock the Pool scrolls by itself.
     function panTarget(el) {
       if (!el || !el.closest) return null;
+      if (thumbDock()) {
+        const pool = el.closest("#pv-pool-wrap");
+        if (pool) return canPanY(pool) ? pool : null;
+      }
       if (!el.closest("#pv-my-board")) return null;
       const box = el.closest("#pv-table");
       if (!box) return null;
@@ -22463,10 +22478,22 @@
   }
   window.__ccUpdateBottomDockOffset = updateBottomDockOffset;
 
+  let _bsShown = false;
   window._bsSetVisible = function(visible) {
     // Switch the mobile game viewport on entering / leaving the in-game screen
     // (no-op on desktop). Done first so it runs even if the bs-ctrl is absent.
     try { window.ccGameViewport && window.ccGameViewport(visible); } catch {}
+    // Walking onto the table, the board is the first thing on it. Friend
+    // Messages, if it is open over the screen, closes; and on a touch screen
+    // so does the chat, which otherwise came along open from the room ("All
+    // chat") and covered half a phone before the first card was seen. The
+    // draft is kept for when it is opened again; a computer, with room for
+    // both, keeps it open as it always has.
+    if (visible && !_bsShown) {
+      try { window.__ccMsgHandBack && window.__ccMsgHandBack(); } catch {}
+      try { if (window.CC_IS_MOBILE && _chatPanelOpen) pvcClosePanel(); } catch {}
+    }
+    _bsShown = !!visible;
     if (visible) {
       try { fitGameColumn(true); } catch (e) {}
       try { updateBottomDockOffset(); } catch (e) {}
@@ -32488,6 +32515,16 @@
       _msgOpenConvId = null; _msgOpenPeer = null; _msgOpenGroup = null;
     }
     window.__fishOpenMessages = _msgOpenDrawer;
+    // A match is starting (_bsSetVisible): the drawer, if it is open over the
+    // screen, closes, so Friend Messages is never the first thing on the
+    // board. Mounted as a home page (the Messages tab, or a conversation in
+    // the Friends card) it is left where it is: home is hidden for the match
+    // and has the page back, as it was, afterwards.
+    window.__ccMsgHandBack = function () {
+      const drawer = $a("cc-msg-drawer");
+      if (!drawer || drawer.classList.contains("ccm-page")) return;
+      if (drawer.classList.contains("open")) _msgCloseDrawer();
+    };
 
     // ── Bridge API for the in-game iMessage panel ────────────────
     // The in-game chat panel lives in the outer game script; it reaches the
