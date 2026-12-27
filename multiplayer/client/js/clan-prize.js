@@ -214,10 +214,16 @@
     const n = document.createElement("div");
     n.className = "ccPrize";
     let attached = false;
+    let last = null;
     const tick = () => {
       if (document.body.contains(n)) attached = true;
       else if (attached) { clearInterval(t); return; }
-      n.innerHTML = innerHtml(season, rows, opts);
+      // Only when it reads differently: a rebuild restarts the sheen (battery,
+      // see tick() below).
+      const html = innerHtml(season, rows, opts);
+      if (html === last) return;
+      last = html;
+      n.innerHTML = html;
     };
     tick();
     const t = setInterval(tick, 60000);
@@ -286,12 +292,21 @@
     // In the game the CTA opens the Clans tab; on the marketing site it sends
     // the reader to the game, which is the only action available there.
     const inGame = !!document.getElementById("ph-panel-overview");
-    el.innerHTML = innerHtml(_live && _live.season, _live && _live.rows,
-                             { cta: inGame ? "clans" : "play" });
+    const html = innerHtml(_live && _live.season, _live && _live.rows,
+                           { cta: inGame ? "clans" : "play" });
+    // Rebuilt only when it would read differently. A rebuilt banner starts
+    // its sheen's two passes over, and the minute timer used to rebuild an
+    // unchanged banner every minute, so the sheen meant to rest kept the GPU
+    // drawing for 18 s of every minute (battery). The last check is for
+    // anything else that rewrote the host in between.
+    if (el.__ccPrizeHtml === html && el.__ccPrizeFirst && el.__ccPrizeFirst === el.firstElementChild) return;
+    el.innerHTML = html;
+    el.__ccPrizeHtml = html;
+    el.__ccPrizeFirst = el.firstElementChild;
   }
 
   // One delegated listener rather than one per repaint: the banner rebuilds
-  // itself every minute, and a listener bound to the button would be re-bound
+  // itself whenever it changes, and a listener bound to the button would be re-bound
   // with it forever.
   //
   // It opens the tab by clicking Player Home's own tab button rather than

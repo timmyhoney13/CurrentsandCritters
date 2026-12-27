@@ -267,9 +267,18 @@
       </div>`;
   }
 
+  // Rebuilt only when it would read differently. A rebuilt band starts its
+  // sheen's two passes over, and the minute timer used to rebuild an
+  // unchanged band every minute, so the sheen meant to rest kept the GPU
+  // drawing for 18 s of every minute on Player Home (battery). The last
+  // check is for anything else that rewrote the host in between.
   function paint(host) {
     if (!host) return;
-    host.innerHTML = innerHtml();
+    const html = innerHtml();
+    if (host.__ccGNHtml === html && host.__ccGNFirst && host.__ccGNFirst === host.firstElementChild) return;
+    host.innerHTML = html;
+    host.__ccGNHtml = html;
+    host.__ccGNFirst = host.firstElementChild;
   }
 
   // The banner's home on each host.
