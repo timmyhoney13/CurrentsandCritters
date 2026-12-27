@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-26.2";
+  const APP_BUILD   = "2026-12-26.3";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -109,6 +109,11 @@
 
   // Quick changelog shown in the "What's New" modal, newest first.
   const APP_CHANGELOG = [
+    { date: "Dec 26, 2026", title: "Competitive tells you its rules first", items: [
+      "Pick Competitive when you create a game, or go to join someone else's Competitive table, and a popup now shows how Competitive works before you sit down. Accept to carry on, or Decline to go back.",
+      "It covers how you earn Ocean Points (OP), the critter icons each rank unlocks, when a loss starts to cost OP, and how to become King of the Critters.",
+      "The Competitive clock is now 15 seconds per card, in Competitive and Competitive 1v1 alike. It starts over every time you play a card, and it is the same at every table, so the host no longer picks it.",
+    ]},
     { date: "Oct 20, 2026", title: "The board tells you when it is your turn", items: [
       "YOUR TURN now rides across the middle of the board as the turn reaches you, so on a phone you notice it instead of missing it.",
       "When a star hands you an extra turn or a free play, that is announced the same way, and the cards it means light up gold in your hand with a FREE tag, so there is nothing to hunt for.",
@@ -3989,9 +3994,10 @@
       const clockEl = document.getElementById("wr-clock-note");
       if (clockEl) {
         const limit = Number(_room.turn_limit_seconds) || 0;
+        const perCard = !!(_room.competitive || _room.ranked);
         clockEl.style.display = limit > 0 ? "" : "none";
         clockEl.textContent = limit > 0
-          ? `On a clock: ${turnLimitLabel(limit)}. Run out and the game draws your two cards and passes for you.`
+          ? `On a clock: ${turnLimitLabel(limit, perCard)}. Run out and the game draws your two cards and passes for you.`
           : "";
       }
     } catch (_) {}
@@ -4369,7 +4375,10 @@
     const seatObjs = allSeats.filter(s => s.kind === "human");
     if (seatObjs.length === 0) return null;
     const isComp = Boolean(res.data?.room?.competitive) || (res.data?.room?.mode === "competitive");
-    return { seatObjs, mode: isComp ? "competitive" : "" };
+    // The free-for-all Competitive. Its own flag, not a third `mode` value:
+    // every caller reads mode === "competitive" as "claim a pair of hands".
+    const isRanked = !isComp && (Boolean(res.data?.room?.ranked) || res.data?.room?.mode === "ranked");
+    return { seatObjs, mode: isComp ? "competitive" : "", ranked: isRanked };
   }
 
   // Redirect to competitive join overlay, pre-filling the room code
@@ -4466,6 +4475,8 @@
       showToast("All seats are taken in this room.", "warn");
       return;
     }
+    // An invite to someone's Competitive (free-for-all) table: rules first.
+    if (data.ranked && !(await ccCompRulesGate({ mode: "ranked", action: "join" }))) return;
     await autoJoinOpenSeat(rid, data.seatObjs, "");
   }
 
@@ -4483,6 +4494,7 @@
 
   function openLobbyBrowser() {
     document.getElementById("lobby-browser-modal").classList.add("open");
+    try { _ccrBuild(); } catch (_) {}   // the rules popup's art, loaded early
     fetchAndRenderRooms();
     // A hidden tab is nobody browsing rooms: skip the request, not the modal.
     _lbRefreshTimer = setInterval(() => { if (!document.hidden) fetchAndRenderRooms(); }, 8000);
@@ -4581,8 +4593,9 @@
       // A table on a clock says so on its card. Two seconds a turn is not
       // something to find out about after you have sat down.
       const clockSecs = Number(room.turn_limit_seconds) || 0;
+      const _clockPerCard = room.mode === "competitive" || room.mode === "ranked";
       const clockBadge = clockSecs > 0
-        ? `<span class="room-badge clocked">${clockSecs}s a turn</span>`
+        ? `<span class="room-badge clocked">${clockSecs}s ${_clockPerCard ? "per card" : "a turn"}</span>`
         : "";
 
       card.innerHTML = `
@@ -4670,6 +4683,10 @@
   async function lbDoJoinRoom(room, password) {
     const rid  = normalizeRoomId(room.room_id);
     const name = (window.__fishNickname ? window.__fishNickname() : "") || "Player";
+    // Joining someone's Competitive table: the rules first. Asked before the
+    // browser closes, so Decline leaves the player right where they were.
+    const _compKind = (room && (room.mode === "competitive" || room.mode === "ranked")) ? room.mode : "";
+    if (_compKind && !(await ccCompRulesGate({ mode: _compKind, action: "join" }))) return;
     closeLobbyBrowser();
 
     const data = await fetchSeats(rid);
@@ -6242,23 +6259,30 @@
   let _ncIsRanked = false;      // tracks whether the modal was opened for a Competitive (free-for-all) game
   let _ncMode = "normal";       // 'normal' | 'ranked' | 'competitive' | 'team'
   let _ncTeamCount = 2;         // 2..4 (team mode only)
+  // Accepted the Competitive rules popup during THIS opening of the modal, so
+  // switching between the two competitive modes, or pressing Generate Current
+  // afterwards, does not ask again. Cleared every time the modal opens.
+  let _ncCompRulesAccepted = false;
   // ── Turn limit: how long one turn may take ──────────────────────
   // The ladder is 5-second steps with a 2-second rung underneath it: 2 is the
   // fastest a turn can be set to and the only value that is not a multiple of
-  // five. Both competitive modes ALWAYS run a clock and never one slower than
-  // 10 seconds, so there a host chooses inside 2 / 5 / 10 and cannot pick Off.
+  // five. Both competitive modes ALWAYS run the same clock, 15 seconds for each
+  // card, starting over after every card played. It is a rule of the mode, not
+  // a setting (the owner's call, 2026-12-26), so there the control shows that one value
+  // and is locked: the Competitive rules popup says "15 seconds per card", and
+  // a host-picked 2 would make it false.
   //
   // The server owns this rule (normalize_turn_limit in multiplayer_server.py);
   // these are the same numbers so the modal offers exactly what will be
   // accepted. A request outside them is snapped there, never here.
   const TURN_LIMIT_CHOICES = [2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
-  const TURN_LIMIT_COMP_MAX = 10;
-  const TURN_LIMIT_COMP_DEFAULT = 10;
+  const TURN_LIMIT_COMP_MAX = 15;
+  const TURN_LIMIT_COMP_DEFAULT = 15;
   // "10 seconds a turn" / "No turn limit", in the words the lobby and the
-  // Open Currents list both use for it.
-  function turnLimitLabel(seconds) {
+  // Open Currents list both use for it. A competitive clock is per CARD.
+  function turnLimitLabel(seconds, perCard) {
     const s = Number(seconds) || 0;
-    return s > 0 ? `${s} second${s === 1 ? "" : "s"} a turn` : "No turn limit";
+    return s > 0 ? `${s} second${s === 1 ? "" : "s"} ${perCard ? "per card" : "a turn"}` : "No turn limit";
   }
   // Rebuild the Turn Limit list for the mode now selected, keeping the host's
   // own pick where the new mode still allows it. Called from applyNcMode, so
@@ -6267,13 +6291,29 @@
     const sel = document.getElementById("nc-turn-limit");
     if (!sel) return;
     const had = Number(sel.value);
-    const choices = TURN_LIMIT_CHOICES.filter(c => !isComp || c <= TURN_LIMIT_COMP_MAX);
+    // Competitive offers its one clock and nothing else. The host's casual
+    // pick is remembered on the control, so switching back to Normal gives
+    // it back instead of leaving them on Competitive's 15.
+    if (isComp) {
+      if (!sel.dataset.compLocked && had >= 0) sel.dataset.casualPick = String(had);
+      sel.dataset.compLocked = "1";
+    }
+    const choices = isComp ? [TURN_LIMIT_COMP_DEFAULT] : TURN_LIMIT_CHOICES;
     sel.innerHTML = (isComp ? "" : `<option value="0">Off</option>`)
-      + choices.map(c => `<option value="${c}">${c} seconds</option>`).join("");
+      // "15s per card": the full "15 seconds per card" runs under the
+      // dropdown's arrow at this width, and the note below says it in full.
+      + choices.map(c => `<option value="${c}">` + (isComp ? c + "s per card" : c + " seconds") + "</option>").join("");
     let want;
-    if (isComp) want = choices.indexOf(had) >= 0 ? had : TURN_LIMIT_COMP_DEFAULT;
-    else want = (had > 0 && TURN_LIMIT_CHOICES.indexOf(had) >= 0) ? had : 0;
+    if (isComp) want = TURN_LIMIT_COMP_DEFAULT;
+    else {
+      const back = sel.dataset.compLocked ? Number(sel.dataset.casualPick) : had;
+      delete sel.dataset.compLocked;
+      want = (back > 0 && TURN_LIMIT_CHOICES.indexOf(back) >= 0) ? back : 0;
+    }
     sel.value = String(want);
+    sel.disabled = !!isComp;
+    const field = document.getElementById("nc-field-turn-limit");
+    if (field) field.classList.toggle("nc-locked", !!isComp);
     _ncTurnLimitNote(isComp);
   }
   function _ncTurnLimitNote(isComp) {
@@ -6282,8 +6322,8 @@
     if (!note || !sel) return;
     const secs = Number(sel.value) || 0;
     if (isComp) {
-      note.textContent = `Competitive games are always on a clock, and never slower than `
-        + `${TURN_LIMIT_COMP_MAX} seconds. You can go faster: ${secs} seconds a turn.`;
+      note.textContent = `Competitive games are always on a clock: ${TURN_LIMIT_COMP_DEFAULT} seconds `
+        + `for each card, and it starts over every time you play one.`;
     } else if (secs > 0) {
       note.textContent = `Every player gets ${secs} second${secs === 1 ? "" : "s"} for a whole turn. `
         + `Run out and the game draws your two cards and passes for you.`;
@@ -6291,6 +6331,190 @@
       note.textContent = "";
     }
   }
+
+  // ── Competitive rules popup ─────────────────────────────────────
+  // Competitive plays by different rules from every other mode, and a player
+  // should hear them before the first card, not from the first lost OP. So the
+  // moment someone picks Competitive to CREATE a game, or goes to JOIN someone
+  // else's, this asks them to accept the rules first: Accept carries on,
+  // Decline puts everything back where it was. The brief, 2026-12-26: make it
+  // cute; say how OP is earned, that winning unlocks icons, that losing high
+  // up costs OP, who is King of the Critters, people only, 15 seconds per
+  // card; a green Accept and a red Decline that animate on hover.
+  //
+  // Every number in it is the live rule, read where the rule lives: the loss
+  // line and the crown off the rank table (_COMP_RANK_DIVS, published as
+  // window.__ccCompRankDivs), the clock off TURN_LIMIT_COMP_DEFAULT (which
+  // the server's TURN_LIMIT_COMP matches). The fallbacks are the same numbers,
+  // for the rare open that beats Player Home's boot. Seasons are gone (Oct 1),
+  // so the crown is a rank you climb to, and the popup says that, not "most
+  // OP at the end of the season": the owner's call, the same day.
+  //
+  // One answer resolves one promise: ccCompRulesGate() returns true for
+  // Accept and false for Decline, Escape, or a second call while it is up
+  // (which shares the first call's answer instead of stacking two popups).
+  const CCR_RANK_ICONS = [
+    { tier: "Bronze",  img: "/avatars/barracuda.png" },
+    { tier: "Silver",  img: "/avatars/spiny-lobster.png" },
+    { tier: "Gold",    img: "/avatars/goliath-grouper.png" },
+    { tier: "Diamond", img: "/avatars/bottlenose-dolphin.png" },
+    { tier: "Emerald", img: "/avatars/emperor-penguin.png" },
+    { tier: "King",    img: "/avatars/king-of-the-critters.png" },
+  ];
+  let _ccrOpen = null;   // { promise, finish } while the popup is up
+  function _ccrFacts() {
+    let lossFrom = { name: "Golden Grouper II", minCp: 420 };
+    let kingCp = 1200;
+    try {
+      const divs = (typeof window.__ccCompRankDivs === "function") ? window.__ccCompRankDivs() : null;
+      if (Array.isArray(divs) && divs.length) {
+        const firstLoss = divs.find(d => Number(d.loss) < 0);
+        if (firstLoss) lossFrom = { name: String(firstLoss.name), minCp: Number(firstLoss.minCp) || 0 };
+        const king = divs.find(d => d.tier === "king");
+        if (king && Number(king.minCp) > 0) kingCp = Number(king.minCp);
+      }
+    } catch (_) {}
+    return { lossFrom, kingCp, clock: TURN_LIMIT_COMP_DEFAULT };
+  }
+  // The rules, as {head, body} pairs, for one mode and one way in. Kept apart
+  // from the markup so a test can read exactly what a player will be told.
+  function _ccrRules(mode, action) {
+    const f = _ccrFacts();
+    const ffa = (mode === "ranked");
+    const op = (n) => Number(n).toLocaleString("en-US") + " OP";
+    return [
+      { key: "op", head: "Win to earn Ocean Points",
+        body: ffa
+          ? "Finish near the top to earn OP (Ocean Points). First place pays the most, and OP is how you climb the ranks."
+          : "Every win pays OP (Ocean Points), and OP is how you climb the ranks." },
+      { key: "icons", head: "Climb to unlock icons",
+        body: "The more you win, the higher you rank, and every new rank unlocks a critter icon that is yours to keep." },
+      { key: "loss", head: "Losses sting near the top",
+        body: `Down low, even a loss pays a little. From ${f.lossFrom.name} (${op(f.lossFrom.minCp)}) up, `
+          + (ffa ? "finishing near the bottom" : "a loss")
+          + " takes OP away, and more the higher you climb." },
+      { key: "king", head: "Become King of the Critters",
+        body: `Reach ${op(f.kingCp)} and you are King of the Critters. Whoever has the most OP tops the Competitive leaderboard.` },
+      { key: "people", head: "Real players only",
+        body: ffa
+          ? `No bots. Every seat is a real person, ${COMP_FFA_MIN_PLAYERS} to 8 of you.`
+          : "No bots. Two real players, two hands each." },
+      { key: "clock", head: `${f.clock} seconds per card`,
+        body: "The clock is always on, and it starts over every time you play a card. Run out and the game ends your turn for you." },
+    ];
+  }
+  function _ccrBuild() {
+    let modal = document.getElementById("ccr-modal");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "ccr-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "ccr-title");
+    modal.setAttribute("aria-describedby", "ccr-lead");
+    // The body scrolls and the two buttons do not, so a phone held sideways
+    // can always reach Accept and Decline without hunting for them.
+    modal.innerHTML = `
+      <div id="ccr-box">
+        <div class="ccr-body" id="ccr-body">
+          <div class="ccr-head">
+            <img class="ccr-mascot" src="${_avSrc("/avatars/hermit-crab.png")}" alt="" decoding="async">
+            <div class="ccr-head-text">
+              <div class="ccr-chip" id="ccr-chip"></div>
+              <h2 id="ccr-title">Competitive has different rules</h2>
+              <p id="ccr-lead"></p>
+            </div>
+          </div>
+          <ol class="ccr-rules" id="ccr-rules"></ol>
+          <div class="ccr-shelf">
+            <div class="ccr-shelf-label" id="ccr-shelf-label">Icons you unlock as you climb</div>
+            <div class="ccr-icons" role="list" aria-labelledby="ccr-shelf-label">${CCR_RANK_ICONS.map(r =>
+              `<span class="ccr-icon" role="listitem"><img src="${_avSrc(r.img)}" alt="${r.tier} rank icon" decoding="async"><span>${r.tier}</span></span>`).join("")}</div>
+          </div>
+        </div>
+        <div class="ccr-actions">
+          <button type="button" class="ccr-btn ccr-accept" id="ccr-accept"><span>Accept</span></button>
+          <button type="button" class="ccr-btn ccr-decline" id="ccr-decline"><span>Decline</span></button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    const bodyEl = modal.querySelector("#ccr-body");
+    bodyEl.addEventListener("scroll", () => _ccrMoreHint(bodyEl), { passive: true });
+    window.addEventListener("resize", () => { if (_ccrOpen) _ccrMoreHint(bodyEl); });
+    modal.querySelector("#ccr-accept").addEventListener("click", () => { if (_ccrOpen) _ccrOpen.finish(true); });
+    modal.querySelector("#ccr-decline").addEventListener("click", () => { if (_ccrOpen) _ccrOpen.finish(false); });
+    return modal;
+  }
+  // The keyboard while the popup is up, caught on WINDOW in the capture
+  // phase, which runs before every other listener on the page. A listener on
+  // the popup itself was not enough: the room lobby's own Escape handler (the
+  // invite panel's, on document, capture) stops the key before it reaches the
+  // popup, and a click on the dimmed backdrop puts focus on <body>, outside
+  // the popup, where a popup-level listener never hears anything. So: Escape
+  // is Decline, Tab only ever moves between Accept and Decline, and no key
+  // reaches the screen underneath (Enter on the Join button behind it would
+  // otherwise join a second time). A key on one of the two buttons still does
+  // what a key on a button does, since nothing here cancels that default.
+  function _ccrKey(e) {
+    if (!_ccrOpen) return;
+    const modal = document.getElementById("ccr-modal");
+    if (!modal) return;
+    const a = modal.querySelector("#ccr-accept"), d = modal.querySelector("#ccr-decline");
+    const onButton = (document.activeElement === a || document.activeElement === d);
+    e.stopImmediatePropagation();
+    if (e.key === "Escape") { e.preventDefault(); _ccrOpen.finish(false); return; }
+    if (e.key === "Tab") { e.preventDefault(); (document.activeElement === a ? d : a).focus(); return; }
+    if (!onButton && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+  }
+  // A screen too short for every rule fades the bottom edge, so it is plain
+  // there is more to read before Accept, and the fade goes once you are there.
+  function _ccrMoreHint(body) {
+    const more = body.scrollHeight - body.clientHeight - body.scrollTop > 4;
+    body.classList.toggle("ccr-more", more);
+  }
+  function ccCompRulesGate(opts) {
+    if (_ccrOpen) return _ccrOpen.promise;
+    const o = opts || {};
+    const mode = (o.mode === "ranked") ? "ranked" : "competitive";
+    const action = (o.action === "join") ? "join" : "create";
+    const modal = _ccrBuild();
+    modal.dataset.mode = mode;
+    modal.dataset.action = action;
+    modal.querySelector("#ccr-chip").textContent = (mode === "ranked")
+      ? `Competitive \u00b7 ${COMP_FFA_MIN_PLAYERS} to 8 players`
+      : "Competitive 1v1 \u00b7 two hands each";
+    modal.querySelector("#ccr-lead").textContent = (action === "join")
+      ? "Before you take your seat, here is how Competitive works."
+      : "Before you make your table, here is how Competitive works.";
+    modal.querySelector("#ccr-rules").innerHTML = _ccrRules(mode, action).map((r, i) =>
+      `<li class="ccr-rule" data-rule="${r.key}" style="--ccr-i:${i}">`
+      + `<span class="ccr-num" aria-hidden="true">${i + 1}</span>`
+      + `<span class="ccr-rule-text"><b>${escHtml(r.head)}</b><span>${escHtml(r.body)}</span></span></li>`).join("");
+    const prevFocus = document.activeElement;
+    let resolveFn;
+    const promise = new Promise(res => { resolveFn = res; });
+    const finish = (ok) => {
+      if (!_ccrOpen || _ccrOpen.promise !== promise) return;
+      _ccrOpen = null;
+      window.removeEventListener("keydown", _ccrKey, true);
+      modal.classList.remove("open");
+      modal.classList.add("closing");
+      setTimeout(() => { modal.classList.remove("closing"); }, 200);
+      try { if (prevFocus && typeof prevFocus.focus === "function") prevFocus.focus(); } catch (_) {}
+      resolveFn(!!ok);
+    };
+    _ccrOpen = { promise, finish };
+    window.addEventListener("keydown", _ccrKey, true);
+    modal.classList.remove("closing");
+    // Re-adding the class replays the entrance, so every open gets its pop.
+    void modal.offsetWidth;
+    modal.classList.add("open");
+    const body = modal.querySelector("#ccr-body");
+    if (body) { body.scrollTop = 0; _ccrMoreHint(body); }
+    setTimeout(() => { const a = modal.querySelector("#ccr-accept"); if (a && _ccrOpen) a.focus({ preventScroll: true }); }, 30);
+    return promise;
+  }
+  window.ccCompRulesGate = ccCompRulesGate;
 
   // Apply the chosen Mode to the setup modal.
   //  • Normal     : a fully customizable game (all settings editable).
@@ -6371,13 +6595,16 @@
     lock("nc-field-humans",  totalEl, _ncIsCompetitive);
     lock("nc-field-ai",      aiEl,    _ncIsCompetitive || _ncIsRanked);
     lock("nc-field-privacy", visEl,   _ncIsCompetitive);
-    // The clock is never locked: it is REQUIRED in both competitive modes, but
-    // which of 2 / 5 / 10 seconds it runs at is still the host's call, so the
-    // control stays live and only loses the rungs the mode does not allow.
+    // The clock is the mode's, not the host's, in both competitive modes:
+    // _ncFillTurnLimit shows the one 15-second value there and locks it.
     _ncFillTurnLimit(_ncIsCompetitive || _ncIsRanked);
   }
 
   function openNewCurrentModal(opts) {
+    _ncCompRulesAccepted = false;
+    // Build the rules popup now, hidden, so its seven pictures are already
+    // loaded by the time someone picks Competitive.
+    try { _ccrBuild(); } catch (_) {}
     document.getElementById("nc-current-err").textContent = "";
     document.getElementById("nc-password-row").style.display = "none";
     document.getElementById("nc-password").value = "";
@@ -6413,7 +6640,7 @@
     probe.src = url;
   })();
   // Mode selector: switch between Normal / Competitive / Team on the fly.
-  document.getElementById("nc-mode").addEventListener("change", (e) => {
+  document.getElementById("nc-mode").addEventListener("change", async (e) => {
     // Tournament Mode takes over its own create flow (its own overlay). Reset the
     // base modal's mode to Normal so cancelling returns cleanly.
     if (e.target.value === "tournament" && window.__ccTourney && window.__ccTourney.ENABLED) {
@@ -6423,7 +6650,16 @@
       if (typeof window.__ccTourneyOpenCreate === "function") window.__ccTourneyOpenCreate();
       return;
     }
-    applyNcMode(e.target.value);
+    // Picking a Competitive mode is "create competitive": the rules come up
+    // right then. Decline puts the Mode back to what it was.
+    const want = e.target.value;
+    if ((want === "competitive" || want === "ranked") && !_ncCompRulesAccepted) {
+      const before = _ncMode;
+      const ok = await ccCompRulesGate({ mode: want, action: "create" });
+      if (!ok) { applyNcMode(before); return; }
+      _ncCompRulesAccepted = true;
+    }
+    applyNcMode(want);
   });
   // Team count selector (2–4 teams).
   (function () {
@@ -6550,6 +6786,13 @@
   document.getElementById("nc-create-btn").addEventListener("click", async () => {
     const btn = document.getElementById("nc-create-btn");
     const errEl = document.getElementById("nc-current-err");
+    // The Mode dropdown asks when Competitive is picked. Anything that got the
+    // modal into a competitive mode without that answer is asked here instead.
+    if ((_ncIsCompetitive || _ncIsRanked) && !_ncCompRulesAccepted) {
+      const ok = await ccCompRulesGate({ mode: _ncIsRanked ? "ranked" : "competitive", action: "create" });
+      if (!ok) return;
+      _ncCompRulesAccepted = true;
+    }
     const name = (window.__fishNickname && window.__fishNickname()) || "Host";
     const isTeam = (_ncMode === "team");
     const teamCount = isTeam ? Math.max(2, Math.min(4, _ncTeamCount || 2)) : 2;
@@ -6565,9 +6808,7 @@
     const _tlRaw = Number(document.getElementById("nc-turn-limit")?.value);
     const _tlComp = (_ncIsCompetitive || _ncIsRanked);
     let turnLimitSeconds = (Number.isFinite(_tlRaw) && TURN_LIMIT_CHOICES.indexOf(_tlRaw) >= 0) ? _tlRaw : 0;
-    if (_tlComp && (turnLimitSeconds <= 0 || turnLimitSeconds > TURN_LIMIT_COMP_MAX)) {
-      turnLimitSeconds = TURN_LIMIT_COMP_DEFAULT;
-    }
+    if (_tlComp) turnLimitSeconds = TURN_LIMIT_COMP_DEFAULT;
     if (_ncIsRanked && (human < COMP_FFA_MIN_PLAYERS || human > 8)) {
       errEl.textContent = `A competitive game needs ${COMP_FFA_MIN_PLAYERS} to 8 people.`;
       return;
@@ -13303,6 +13544,7 @@
 
   // ── Create: P1 creates the room, claims seats 0+1, shows code to share
   async function createCompMatch() {
+    if (!(await ccCompRulesGate({ mode: "competitive", action: "create" }))) return;
     const p1 = (window.__fishNickname && window.__fishNickname()) || "Player 1";
     const p2Preset = "Player 2"; // P2 name comes from their own device when they join
     const codeRaw = document.getElementById("comp-create-code").value.trim().toUpperCase();
@@ -13416,6 +13658,8 @@
       compEnterGame(code, compP2Name, savedP2.seats || [2, 3], savedP2.tokens || {}, "");
       return;
     }
+    // A reconnect (above) has already accepted; a first join has not.
+    if (!(await ccCompRulesGate({ mode: "competitive", action: "join" }))) return;
 
     compSetStatus("Joining match…", false);
     document.getElementById("comp-join-btn").disabled = true;
@@ -39618,6 +39862,9 @@
     // So the ladder is one-way up to 330 OP and only bites above it. A game
     // you walked out of is NOT a game you played: the forfeit path clamps this
     // to at most 0 (see _applyForfeitLoss), or quitting would print OP.
+    // Published for the Competitive rules popup (ccCompRulesGate), which
+    // quotes the loss line and the crown from this table.
+    window.__ccCompRankDivs = () => _COMP_RANK_DIVS;
     const _COMP_RANK_DIVS = [
       { name: "Bronze Barracuda I",        tier: "bronze", minCp: 0,    maxCp: 44,   win: 26, draw: 8, loss:   4, ffaTop: 20, ffaBottom:   4 },
       { name: "Bronze Barracuda II",       tier: "bronze", minCp: 45,   maxCp: 89,   win: 26, draw: 8, loss:   4, ffaTop: 20, ffaBottom:   4 },

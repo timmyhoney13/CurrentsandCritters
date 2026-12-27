@@ -6,8 +6,8 @@
  * The rule the host is given:
  *   • a Normal or Team game can turn the clock OFF, or pick any rung;
  *   • the rungs are 5-second steps with a 2-second one underneath them;
- *   • both competitive modes ALWAYS run a clock, never slower than 10 seconds,
- *     and may go below five.
+ *   • both competitive modes ALWAYS run the same clock, 15 seconds per card,
+ *     and the host cannot change it (the owner's call, 2026-12-26).
  * multiplayer_server.py is what ENFORCES that (test_turn_limit.py), so the
  * first half of this file reads both files and fails if the modal is offering
  * numbers the server would not accept, which is the one way these two can
@@ -106,11 +106,14 @@ eq(appChoices, srvChoices, "the client's rungs are the server's rungs");
 check(srvChoices[0] === 2, "the bottom rung is 2 seconds");
 check(srvChoices.slice(1).every(c => c % 5 === 0), "every rung above it is a 5-second step");
 check(appNum("TURN_LIMIT_COMP_MAX") === srvNum("TURN_LIMIT_COMP_MAX")
-      && srvNum("TURN_LIMIT_COMP_MAX") === 10,
-      "a competitive turn can never be set above 10 seconds");
+      && srvNum("TURN_LIMIT_COMP_MAX") === 15,
+      "a competitive clock is 15 seconds, in both files");
 check(appNum("TURN_LIMIT_COMP_DEFAULT") === srvNum("TURN_LIMIT_COMP_DEFAULT")
-      && srvNum("TURN_LIMIT_COMP_DEFAULT") === 10,
-      "and it opens at 10");
+      && srvNum("TURN_LIMIT_COMP_DEFAULT") === 15
+      && srvNum("TURN_LIMIT_COMP") === 15,
+      "and it is the only one the server will give a competitive room");
+check(/if \(_tlComp\) turnLimitSeconds = TURN_LIMIT_COMP_DEFAULT;/.test(APP),
+      "the create request always sends the competitive clock in a competitive mode");
 check(/turn_limit_seconds:\s*turnLimitSeconds/.test(APP),
       "the create request carries the host's choice");
 check(/_ncFillTurnLimit\(_ncIsCompetitive \|\| _ncIsRanked\)/.test(APP),
@@ -299,16 +302,25 @@ _ncFillTurnLimit(true);
 var comp = [].map.call(sel.options, function (o) { return o.value; });
 R.info.comp = comp;
 want(comp.indexOf("0") < 0, "a competitive game can be taken off the clock");
-want(comp.join(",") === "2,5,10", "a competitive game is offered the wrong rungs: " + comp.join(","));
-want(sel.value === "10", "30 seconds did not fall back to the 10-second ceiling");
-want(/always on a clock/i.test(document.getElementById("nc-turn-limit-note").textContent),
-     "the modal does not say why a competitive clock cannot be turned off");
+want(comp.join(",") === "15", "a competitive game is offered more than its one clock: " + comp.join(","));
+want(sel.value === "15", "a competitive game did not open on 15 seconds");
+want(sel.disabled === true, "a competitive host can still change the clock");
+want(/per card/i.test(sel.options[0].textContent), "the competitive clock does not say it is per card: " + sel.options[0].textContent);
+var _note = document.getElementById("nc-turn-limit-note").textContent;
+want(/always on a clock/i.test(_note) && /15 seconds/.test(_note) && /starts over/i.test(_note),
+     "the modal does not explain the competitive clock: " + _note);
 
+_ncFillTurnLimit(false);
+want(sel.disabled === false, "back on Normal, the clock is still locked");
+want(sel.value === "30", "switching back to Normal threw the host's 30 seconds away: " + sel.value);
 sel.value = "2";
 _ncFillTurnLimit(true);
-want(sel.value === "2", "a competitive host's choice of 2 seconds was not kept");
+want(sel.value === "15", "a casual 2 seconds leaked into a competitive game");
+_ncFillTurnLimit(true);
 _ncFillTurnLimit(false);
-want(sel.value === "2", "switching back to Normal threw the chosen 2 seconds away");
+want(sel.value === "2", "two competitive refills in a row lost the casual pick: " + sel.value);
+want(turnLimitLabel(15, true) === "15 seconds per card" && turnLimitLabel(15) === "15 seconds a turn",
+     "the lobby's clock words are wrong: " + turnLimitLabel(15, true) + " / " + turnLimitLabel(15));
 
 // ── the clock ────────────────────────────────────────────────────────────
 var bar = document.getElementById("pv-turn-timer");

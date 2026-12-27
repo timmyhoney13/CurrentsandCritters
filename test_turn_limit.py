@@ -6,9 +6,9 @@ Run:  python3 -m unittest test_turn_limit -v
 A host can put a limit on how long ONE TURN takes. The ladder is 5-second
 steps with a 2-second rung underneath the bottom of it, so 2 is the fastest a
 turn can be set to and the only value in the list that is not a multiple of
-five. Both competitive modes ALWAYS run a clock and it is never slower than
-ten seconds; inside that ceiling the host still chooses, including the rungs
-below five.
+five. Both competitive modes ALWAYS run a clock, and it is not the host's to
+set: 15 seconds for each card, starting over after every card played (the
+owner's call, 2026-12-26, so the rules popup's "15 seconds per card" is always true).
 
 Three things have to hold, and only the first is cheap to believe:
 
@@ -91,13 +91,12 @@ class TestTheLadder(unittest.TestCase):
         self.assertEqual(mp.normalize_turn_limit(None, competitive=True),
                          mp.TURN_LIMIT_COMP_DEFAULT)
 
-    def test_a_competitive_room_can_go_faster_but_never_slower(self):
-        self.assertEqual(mp.normalize_turn_limit(2, competitive=True), 2)
-        self.assertEqual(mp.normalize_turn_limit(5, competitive=True), 5)
-        self.assertEqual(mp.normalize_turn_limit(10, competitive=True), 10)
-        for asked in (15, 30, 60, 3600):
-            self.assertEqual(mp.normalize_turn_limit(asked, competitive=True),
-                             mp.TURN_LIMIT_COMP_MAX, asked)
+    def test_a_competitive_room_is_always_fifteen_seconds(self):
+        self.assertEqual(mp.TURN_LIMIT_COMP, 15)
+        self.assertEqual(mp.TURN_LIMIT_COMP_MAX, 15)
+        self.assertEqual(mp.TURN_LIMIT_COMP_DEFAULT, 15)
+        for asked in (0, None, "", 1, 2, 5, 10, 15, 30, 60, 3600, "nonsense"):
+            self.assertEqual(mp.normalize_turn_limit(asked, competitive=True), 15, asked)
 
 
 class TestTheRoomKeepsIt(unittest.TestCase):
@@ -115,12 +114,12 @@ class TestTheRoomKeepsIt(unittest.TestCase):
         self.assertEqual(self._room("TLBB", turn_limit_seconds=15).turn_limit_seconds, 15)
 
     def test_both_competitive_modes_always_have_one(self):
-        self.assertEqual(self._room("TLCC", competitive=True).turn_limit_seconds, 10)
-        self.assertEqual(self._room("TLDD", ranked=True).turn_limit_seconds, 10)
+        self.assertEqual(self._room("TLCC", competitive=True).turn_limit_seconds, 15)
+        self.assertEqual(self._room("TLDD", ranked=True).turn_limit_seconds, 15)
         self.assertEqual(
-            self._room("TLEE", ranked=True, turn_limit_seconds=45).turn_limit_seconds, 10)
+            self._room("TLEE", ranked=True, turn_limit_seconds=45).turn_limit_seconds, 15)
         self.assertEqual(
-            self._room("TLFF", competitive=True, turn_limit_seconds=2).turn_limit_seconds, 2)
+            self._room("TLFF", competitive=True, turn_limit_seconds=2).turn_limit_seconds, 15)
 
     def test_create_room_passes_it_through(self):
         mp.ROOMS.rooms.pop("TLGG", None)
@@ -455,6 +454,151 @@ class TestTheTwoFreshBudgets(unittest.TestCase):
             self.room._turn_clock_play_grace_used = True
             self.room._arm_turn_clock_locked(0)
             self.assertFalse(self.room._turn_clock_play_grace_used)
+
+
+class TestCompetitiveIsPerCard(unittest.TestCase):
+    """Competitive's clock is 15 seconds for each CARD: every card played
+    starts it over. A casual room on a clock keeps one budget per turn."""
+
+    @staticmethod
+    def _room(room_id, **kw):
+        mp.ROOMS.rooms.pop(room_id, None)
+        return mp.GameRoom(room_id, "Otter", total_players=kw.pop("n", 3),
+                           human_players=kw.pop("h", 3), ai_players=0, **kw)
+
+    def _spent_clock(self, room, seat=0, left=1.0):
+        with room.cond:
+            room._turn_clock_seat = seat
+            room._turn_clock_deadline = time.time() + left
+            room._turn_clock_play_grace_used = True
+            return float(room._turn_clock_deadline)
+
+    def test_both_competitive_modes_restart_on_a_play(self):
+        for rid, kw in (("TLPC1", {"ranked": True}),
+                        ("TLPC2", {"competitive": True, "n": 4, "h": 4})):
+            room = self._room(rid, **kw)
+            try:
+                spent = self._spent_clock(room)
+                with room.cond:
+                    self.assertTrue(room._rearm_turn_clock_after_play_locked(0), rid)
+                    after = float(room._turn_clock_deadline)
+                    grace = room._turn_clock_play_grace_used
+                self.assertGreater(after, spent + 10, rid + ": the card did not restart the clock")
+                self.assertLessEqual(after - time.time(), 15.5, rid + ": more than 15 seconds")
+                self.assertFalse(grace, rid + ": the next card was not given its pick-up grace")
+            finally:
+                mp.ROOMS.rooms.pop(rid, None)
+
+    def test_a_casual_clock_is_still_one_budget_a_turn(self):
+        room = self._room("TLPC3", n=2, h=2, turn_limit_seconds=15)
+        try:
+            spent = self._spent_clock(room)
+            with room.cond:
+                self.assertFalse(room._rearm_turn_clock_after_play_locked(0))
+                self.assertAlmostEqual(float(room._turn_clock_deadline), spent, places=3)
+        finally:
+            mp.ROOMS.rooms.pop("TLPC3", None)
+
+    def test_only_the_seat_on_the_clock_is_restarted(self):
+        room = self._room("TLPC4", ranked=True)
+        try:
+            spent = self._spent_clock(room, seat=1)
+            with room.cond:
+                self.assertFalse(room._rearm_turn_clock_after_play_locked(0))
+                self.assertAlmostEqual(float(room._turn_clock_deadline), spent, places=3)
+        finally:
+            mp.ROOMS.rooms.pop("TLPC4", None)
+
+    def test_the_policy_restarts_it_on_every_kind_of_play_and_nothing_else(self):
+        self.assertEqual(mp._CLOCK_PER_CARD_PLAY_KINDS, frozenset({"play_ocean", "play_to_ocean"}))
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "multiplayer_server.py"), encoding="utf-8").read()
+        self.assertIn("if chosen.kind in _CLOCK_PER_CARD_PLAY_KINDS:", src)
+        self.assertIn("self._rearm_turn_clock_after_play_locked(seat_index)", src)
+
+
+class TestALivePlayRestartsTheClock(unittest.TestCase):
+    """The same rule on a REAL Competitive table with a REAL match thread."""
+
+    @classmethod
+    def setUpClass(cls):
+        mp.ROOMS.rooms.pop("TLLIVE", None)
+        cls.room = mp.GameRoom("TLLIVE", "Otter", total_players=3, human_players=3,
+                               ai_players=0, ranked=True)
+        host_token = cls.room.host_seat().token
+        for i, nm in ((1, "Heron"), (2, "Plover")):
+            res = cls.room.claim_seat(nm, i, None)
+            assert res["ok"], res
+        started = cls.room.start_game(cls.room.host_control_token, host_token, mp.CARD_DB)
+        assert started["ok"], started
+        cls.tokens = {s.index: s.token for s in cls.room.seats if s.kind == "human"}
+
+    @classmethod
+    def tearDownClass(cls):
+        with cls.room.cond:
+            cls.room.phase = "ended"
+            cls.room.cond.notify_all()
+        mp.ROOMS.rooms.pop("TLLIVE", None)
+
+    def _offer(self, timeout=20.0):
+        stop = time.monotonic() + timeout
+        while time.monotonic() < stop:
+            with self.room.cond:
+                seat = self.room.active_action_seat
+                payload = self.room.legal_actions_by_seat.get(seat) if seat is not None else None
+                if payload and payload.get("actions"):
+                    return seat, payload
+            time.sleep(0.01)
+        raise AssertionError("no seat was offered a move within %.0fs" % timeout)
+
+    def _submit(self, seat, payload, kind, rid):
+        acts = payload.get("actions") or []
+        idx = next((i for i, a in enumerate(acts) if a.get("kind") == kind), None)
+        if idx is None:
+            return False
+        out = self.room.submit_action({"seat_token": self.tokens[seat], "action_index": idx,
+                                       "kind": kind, "request_id": rid})
+        self.assertTrue(out.get("ok"), out)
+        return True
+
+    def test_a_real_play_goes_through_the_restart(self):
+        # A turn in this game is ONE action: draw, or play a card. The cards a
+        # turn adds after that (a free play, a multi-play window, a star's
+        # play again) are where "15 seconds per card" changes anything, and
+        # they cannot be dealt on purpose. So this proves the wiring on a real
+        # match thread: a played card reaches the restart, with its own seat,
+        # and a draw does not. The restart itself is measured above.
+        self.assertEqual(self.room.turn_limit_seconds, 15)
+        calls = []
+        real = self.room._rearm_turn_clock_after_play_locked
+
+        def spy(seat_index):
+            calls.append(int(seat_index))
+            return real(seat_index)
+
+        self.room._rearm_turn_clock_after_play_locked = spy
+        try:
+            seat, payload = self._offer()
+            for n in range(3):
+                kinds = {a.get("kind") for a in payload.get("actions") or []}
+                if kinds & {"play_ocean", "play_to_ocean"}:
+                    break
+                self.assertTrue(self._submit(seat, payload, "draw", "live-draw-%d" % n),
+                                "nothing to draw and nothing to play: %s" % sorted(kinds))
+                time.sleep(0.2)
+                seat, payload = self._offer()
+            self.assertEqual(calls, [], "a draw restarted the clock: %s" % calls)
+            kinds = [a.get("kind") for a in payload.get("actions") or []]
+            kind = "play_ocean" if "play_ocean" in kinds else "play_to_ocean"
+            self.assertIn(kind, kinds, "no card could be played: %s" % kinds)
+            self.assertTrue(self._submit(seat, payload, kind, "live-play"))
+            stop = time.monotonic() + 3
+            while time.monotonic() < stop and not calls:
+                time.sleep(0.01)
+            self.assertEqual(calls[:1], [seat],
+                             "playing a card never reached the Competitive clock restart")
+        finally:
+            self.room._rearm_turn_clock_after_play_locked = real
 
 
 if __name__ == "__main__":

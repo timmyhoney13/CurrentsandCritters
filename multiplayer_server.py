@@ -154,33 +154,44 @@ def _ranked_floor_error() -> str:
 # is the one that decides, so a hand-made request cannot ask for 7 seconds or
 # for 4 hours.
 TURN_LIMIT_CHOICES: Tuple[int, ...] = (2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60)
-# Both competitive modes (Competitive and Competitive 1v1) ALWAYS run a clock,
-# and it is never slower than this. Inside that ceiling the host still chooses,
-# including the rungs under five seconds.
-TURN_LIMIT_COMP_MAX = 10
-TURN_LIMIT_COMP_DEFAULT = 10
+# Both competitive modes (Competitive and Competitive 1v1) ALWAYS run this
+# clock, and only this one: 15 seconds for each card. It is a rule of the mode,
+# not a setting, so the host does not choose it (the owner's call, 2026-12-26: the
+# rules popup every Competitive table opens with says "15 seconds per card",
+# and a host-picked 2 or 5 would make that sentence false). "Per card" is
+# _rearm_turn_clock_after_play_locked: in these rooms every card played starts
+# the clock over. MAX and DEFAULT are kept as names because the client mirrors
+# them and test_turn_limit_ui.js compares the two files.
+TURN_LIMIT_COMP = 15
+TURN_LIMIT_COMP_MAX = 15
+TURN_LIMIT_COMP_DEFAULT = 15
 # Never park a clocked seat for less than this. Once the clock has run out the
 # forced move is taken, and a turn that still is not finished (an over-full
 # hand takes one discard at a time) comes straight back here with a deadline
 # already in the past: without a floor that loop would spin as fast as the
 # engine can serialize a move.
 TURN_CLOCK_MIN_WAIT_SEC = 0.5
+# The engine's two ways of putting a card down: a new Ocean, or a card played
+# onto an Ocean already on the board. Each one starts a competitive clock over.
+_CLOCK_PER_CARD_PLAY_KINDS = frozenset({"play_ocean", "play_to_ocean"})
 
 
 def normalize_turn_limit(value: Any, competitive: bool) -> int:
     """Snap a requested per-turn clock onto the ladder the mode allows.
 
-    Returns seconds, or 0 for "no clock". A competitive room never gets 0 and
-    never gets more than TURN_LIMIT_COMP_MAX, whatever was asked for: the clock
-    is part of that mode, not an option inside it.
+    Returns seconds, or 0 for "no clock". A competitive room always gets
+    TURN_LIMIT_COMP, whatever was asked for: the clock is part of that mode,
+    not an option inside it.
     """
+    if competitive:
+        return TURN_LIMIT_COMP
     try:
         want = int(float(value))
     except (TypeError, ValueError):
         want = 0
     if want <= 0:
-        return TURN_LIMIT_COMP_DEFAULT if competitive else 0
-    choices = [c for c in TURN_LIMIT_CHOICES if not competitive or c <= TURN_LIMIT_COMP_MAX]
+        return 0
+    choices = list(TURN_LIMIT_CHOICES)
     # Nearest rung, ties going to the faster one: a request for 4 lands on 5,
     # a request for 3 lands on 2, and anything over the ceiling lands on it.
     return min(choices, key=lambda c: (abs(c - want), c))
@@ -10465,9 +10476,10 @@ class GameRoom:
                             verb = {"end_turn": "ending the turn",
                                     "draw": "drawing and passing"}.get(forced.kind, "discarding a card")
                             with self.cond:
+                                _per = "a card" if self._clock_is_per_card() else "a turn"
                                 self.status_note = (
                                     f"{player.name} ran out of time "
-                                    f"({self.turn_limit_seconds}s a turn): {verb}."
+                                    f"({self.turn_limit_seconds}s {_per}): {verb}."
                                 )
                                 self._bump_locked()
                             self._record_event(
@@ -10528,6 +10540,10 @@ class GameRoom:
                     continue
                 # Player submitted a real action: clear any pending forced-end flag.
                 force_end_turn_next[0] = False
+                # Competitive's clock is per CARD: a play starts it over.
+                if chosen.kind in _CLOCK_PER_CARD_PLAY_KINDS:
+                    with self.cond:
+                        self._rearm_turn_clock_after_play_locked(seat_index)
                 # Discard actions end the discard phase; clear the stale cache so the
                 # client's red banner disappears on the next poll rather than persisting
                 # until the player's next turn recalculates legal actions.
@@ -12904,7 +12920,9 @@ class GameRoom:
 
         One clock per TURN, not per move: a player who draws one card and then
         the second spends one budget on both, which is what "ten seconds a
-        turn" means.
+        turn" means. Both competitive modes go further and give every CARD
+        its own clock, which is _rearm_turn_clock_after_play_locked calling
+        back in here after each play.
 
         A TURN, though, is what the game calls a turn, and the game hands out
         two of them the player did not plan for:
@@ -12942,6 +12960,31 @@ class GameRoom:
             ):
                 return None
             return float(self._turn_clock_deadline)
+
+    def _clock_is_per_card(self) -> bool:
+        """Both competitive modes run their clock per CARD, not per turn."""
+        return bool(self.turn_limit_seconds) and (bool(self.competitive) or bool(self.ranked))
+
+    def _rearm_turn_clock_after_play_locked(self, seat_index: int) -> bool:
+        """A card was just played: in a competitive room, start the clock over.
+
+        Competitive's rule, in the words its rules popup uses, is "15 seconds
+        per card": you get the full clock for each card, and it starts over
+        every time you play one. A casual room on a clock keeps the older rule,
+        one budget for the whole turn, so this does nothing there.
+
+        Bounded like the other fresh budgets: every play takes a card out of
+        the hand, so a turn can only be restarted as many times as there are
+        cards to play. Re-arming also hands back the pick-up grace (see
+        reset_turn_clock_for_play), which is right: each card gets its own.
+        Returns True if the clock was restarted."""
+        if not self._clock_is_per_card():
+            return False
+        if self._turn_clock_seat != int(seat_index):
+            return False
+        self._arm_turn_clock_locked(seat_index)
+        self._bump_locked()
+        return True
 
     def _turn_timer_payload_locked(self) -> Optional[Dict[str, Any]]:
         """What the browser draws the clock from: the seat it belongs to and
