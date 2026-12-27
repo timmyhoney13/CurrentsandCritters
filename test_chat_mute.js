@@ -108,6 +108,9 @@ function makeEnv(opts) {
     _pg: (id) => els[id] || null,
     _pvcMsg: () => ({ totalUnread: () => env._otherUnread }),
     pvcEnsureSubscribed: () => {},
+    // The thumb dock (a phone held sideways, in a match): its Messages is this
+    // game's chat only, so its badge counts only that (pvcGameOnly).
+    pvcGameOnly: () => !!opts.dock,
     sessionStorage: {
       getItem: (k) => (k in store ? store[k] : null),
       setItem: (k, v) => { store[k] = String(v); },
@@ -186,6 +189,17 @@ console.log("\nBadges: what each mode silences");
     eq({ chat: badge(env, "pv-chat-badge"), lobby: badge(env, "wr-chat-badge") }, want[mode],
        'mode "' + mode + '" → chat/lobby badge');
   });
+}
+
+console.log("\nOn the thumb dock the badge counts what its Messages can show");
+{
+  // 3 unread room messages + 2 unread DMs, panel closed, nothing muted. The
+  // dock's Messages is this game's chat only, so a DM there would be a count
+  // the player could never open and clear.
+  const env = makeEnv({ roomTotal: 3, seen: 0, otherUnread: 2, muteRoom: "AAAAA", dock: true });
+  env.api.pvcUpdateBadges();
+  eq(badge(env, "pv-chat-badge"), "3", "dock: this game's 3, not the 2 DMs");
+  eq(env._pvcMsg().totalUnread(), 2, "…and the DMs are still unread, for the home screen's Messages");
 }
 
 console.log("\nMuting hides the badge, it never eats the messages");

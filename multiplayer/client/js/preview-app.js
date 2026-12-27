@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-27.1";
+  const APP_BUILD   = "2026-12-27.2";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -16490,9 +16490,11 @@
     if (btn) btn.textContent = _igcpMenuLabel(nowEnabled);
     closeMenu();
   });
-  // Sync button label when menu opens
+  // Sync button label when menu opens. On pointerdown, which a finger sends
+  // too: the thumb dock presses its buttons on the touch itself, and a touch
+  // pressed that way sends no mousedown after it.
   (function() {
-    document.getElementById("pv-menu-btn").addEventListener("mousedown", () => {
+    document.getElementById("pv-menu-btn").addEventListener("pointerdown", () => {
       const btn = document.getElementById("pv-menu-igcp-btn");
       if (!btn) return;
       btn.textContent = _igcpMenuLabel(window._igcpIsEnabled?.() ?? false);
@@ -20812,13 +20814,20 @@
     const M = _pvcMsg();
     return M ? (M.totalUnread() || 0) : 0;
   }
+  // The thumb dock (a touch screen held sideways, in a match): there Messages
+  // is THIS game's chat and nothing else. A friend's conversation, or the
+  // list of every chat, reopened over the table was a panel a phone player
+  // could not get out of (a real iPhone, 2026-12-26). Direct messages stay on
+  // the home screen's Messages page, and on a computer's table.
+  function pvcGameOnly() { return document.documentElement.classList.contains("cc-td"); }
   function pvcUpdateBadges() {
     pvcEnsureSubscribed();        // wire live Firestore updates as soon as possible
     pvcMuteSync();                // adopt this room's mute choice before badging
     // Muted categories contribute 0 to every badge; the counts themselves are
     // untouched, so unmuting (or the next game) brings them straight back.
+    // On the dock the button counts only what its panel can show.
     const roomUnread  = _chatMuted("game") ? 0 : pvcRoomUnread();
-    const otherUnread = _chatMuted("dm")   ? 0 : pvcOtherUnread();
+    const otherUnread = (_chatMuted("dm") || pvcGameOnly()) ? 0 : pvcOtherUnread();
     const badge = _pg("pv-chat-badge");
     if (badge) {
       const total = roomUnread + otherUnread;
@@ -21328,11 +21337,19 @@
     if (p) p.classList.add("open");
     pvcApplyPosition();
     // Restore the last view (defaults to Current Game Chat on first open).
-    if (_chatView === "conv" && _chatConv) { pvcShowView("conv"); pvcRenderConv(); if (_chatConv.id && _pvcMsg()) _pvcMsg().markRead(_chatConv.id); }
+    // On the thumb dock it is always this game's chat (see pvcGameOnly).
+    if (pvcGameOnly()) { _pvcStashDraft(); pvcOpenRoom(); }
+    else if (_chatView === "conv" && _chatConv) { pvcShowView("conv"); pvcRenderConv(); if (_chatConv.id && _pvcMsg()) _pvcMsg().markRead(_chatConv.id); }
     else if (_chatView === "list") pvcShowView("list");
     else pvcOpenRoom();
     pvcUpdateBadges();
   }
+  // The dock has just come on (thumb-dock.js): Messages, if it is open on a
+  // direct message or the list of chats, goes back to this game's chat.
+  window.__ccChatGameOnly = function () {
+    if (_chatPanelOpen && _chatView !== "room") { _pvcStashDraft(); pvcOpenRoom(); }
+    pvcUpdateBadges();
+  };
   function pvcClosePanel() {
     _pvcStashDraft();            // remember the draft for when they reopen
     pvcMuteMenuOpen(false);
@@ -22870,7 +22887,11 @@
       const left = _imAway
         ? 0                                   // "I'm Back" is always ready
         : Math.max(0, SURF_COOLDOWN_MS - (Date.now() - _surfLastPress));
-      if (btn && left > 0) {
+      // Not on the thumb dock: on a phone a dimmed button that ignores a tap
+      // reads as a broken one. There it stays pressable, and a press inside
+      // the cooldown is answered by the toast above, which says how long.
+      const _dock = document.documentElement.classList.contains("cc-td");
+      if (btn && left > 0 && !_dock) {
         clearTimeout(_surfCooldownTimer);
         _surfCooldownTimer = setTimeout(() => {
           const b = document.getElementById("pv-surf-btn");

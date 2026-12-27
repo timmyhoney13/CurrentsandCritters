@@ -18876,8 +18876,13 @@ html.cc-td {
   --td-top: 44px; --td-tray: 134px; --td-dock: 88px; --td-btn: 40px; --td-big: 74px;
   --td-pool-w: 58px; --td-pool-h: 81px; --td-hand-h: 98px;
   --td-fs: 13px; --td-fs-s: 11.5px; --td-fs-l: 15px; --td-seats-w: 0px;
-  --td-L: calc(var(--td-sl) + 6px);
-  --td-R: calc(var(--td-sr) + 6px);
+  /* How far the dock keeps in from the screen's edges and how the rail packs
+     its buttons. thumb-dock.js fit() sets all three: the edge doubles where
+     the browser keeps the page off the screen's sides, and the rail packs
+     tighter on a short screen. */
+  --td-edge: 6px; --td-rail-gap: 6px; --td-rail-pad: 6px;
+  --td-L: calc(var(--td-sl) + var(--td-edge));
+  --td-R: calc(var(--td-sr) + var(--td-edge));
   --td-Y0: calc(var(--td-st) + var(--td-top));
   --td-C0: calc(var(--td-L) + var(--td-tray) + 6px);
   --td-C1: calc(var(--td-R) + var(--td-dock) + 6px);
@@ -18904,7 +18909,16 @@ html.cc-td #td-top, html.cc-td #td-cardbar, html.cc-td #pv-payment-mode-bar, htm
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 html.cc-td, html.cc-td body { overscroll-behavior: none; }
+/* No double-tap zoom anywhere on the dock, Messages and the dialogs over the
+   table included (#pv-game already says so for itself): a quick second tap
+   on a button is a second press. Swipes and pinches still work. */
+html.cc-td body { touch-action: manipulation; }
 html.cc-td body { overflow: hidden; overflow: clip; }
+/* The table's words stay the size they were made for. A browser's own text
+   size (Chrome on an iPhone sets one from the phone's Larger Text setting, on
+   <body>) grew some words and not the boxes around them: in IMG_5921 the
+   rail's labels were 13% bigger and pushed against their buttons' edges. */
+html.cc-td, html.cc-td body { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
 
 /* ── The rows the top bar and the tray replace ─────────────────────── */
 html.cc-td #pv-notice,
@@ -19235,12 +19249,16 @@ html.cc-td #pv-center-strip {
 }
 html.cc-td #pv-center-strip > .pv-action-divider { display: none; }
 html.cc-td #pv-pool-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; margin: 0; }
+/* "The Pool" and INSPECT share a line when the tray is wide enough for both
+   whole; on a phone's tray INSPECT takes the line under it. Squeezed onto one
+   line, INSPECT was narrower than its own word and the tray cut it off. On a
+   tablet's tray the two still share one line, 4px apart, as they always did. */
 html.cc-td #pv-pool-area > .pv-section-label {
-  display: flex; align-items: center; justify-content: space-between; gap: 4px;
-  margin: 0; padding: 0 2px; font-size: var(--td-fs-s); letter-spacing: 1px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px;
+  margin: 0; padding: 0 2px; font-size: var(--td-fs-s); letter-spacing: 1px; white-space: nowrap;
 }
 html.cc-td #pv-pool-expand-btn {
-  min-height: 30px; min-width: 0; margin: 0; padding: 0 10px; border-radius: 999px;
+  flex: 0 0 auto; min-height: 28px; min-width: 0; max-width: 100%; margin: 0; padding: 0 10px; border-radius: 999px;
   font-size: calc(var(--td-fs-s) - .5px); letter-spacing: .3px;
 }
 html.cc-td #pv-pool-wrap {
@@ -19398,10 +19416,24 @@ html.cc-td #pv-action-bar {
   position: fixed; z-index: 95;
   top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px); right: var(--td-R); left: auto;
   width: var(--td-dock); box-sizing: border-box; margin: 0;
-  flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 6px;
-  padding: 6px; border: 1px solid rgba(95,179,214,.45); border-radius: 16px;
+  flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: var(--td-rail-gap);
+  padding: var(--td-rail-pad); border: 1px solid rgba(95,179,214,.45); border-radius: 16px;
   background: var(--td-panel); box-shadow: var(--td-panel-lift);
 }
+/* A short screen (fit() decides): the labels sit closer to their edges and
+   the big button's words come down a size, so every button still fits. */
+html.cc-td.td-tight #pv-action-bar .pv-btn,
+html.cc-td.td-tight #pv-help-btn { padding: 2px 5px; line-height: 1.05; }
+html.cc-td.td-tight #pv-action-bar > #td-big { padding: 3px; gap: 1px; }
+html.cc-td.td-tight .td-big .tdb-t1 { font-size: var(--td-fs); }
+html.cc-td.td-tight .td-big .tdb-t2 { font-size: 10.5px; }
+/* Shorter still, or words that came out taller than planned: the rail scrolls
+   and the big button stays at its foot, in sight, over what scrolls. */
+html.cc-td.td-rail-scroll #pv-action-bar {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none;
+}
+html.cc-td.td-rail-scroll #pv-action-bar::-webkit-scrollbar { display: none; }
+html.cc-td.td-rail-scroll #pv-action-bar > #td-big { position: sticky; bottom: 0; z-index: 1; }
 html.cc-td #pv-play-controls,
 html.cc-td #pv-payment-info,
 html.cc-td #pv-action-bar .pv-action-divider,
@@ -19622,6 +19654,15 @@ html.cc-td.td-drawer-open #td-drawer-scrim {
 }
 html.cc-td #td-chat-scrim { z-index: 1849; }
 html.cc-td #td-drawer-scrim { z-index: 9699; background: rgba(8,30,55,.28); }
+/* Messages is not a modal: the dock's own buttons, down the right and along
+   the top, keep working while it is open (Surf's Up, the big button, the
+   Menu; Messages itself closes it). Only a tap on the table closes it. When
+   this layer covered them too, the first tap on any of them only closed the
+   chat, which a player reads as a button that did not work. */
+html.cc-td.td-chat-open #td-chat-scrim { top: var(--td-Y0); right: var(--td-C1); }
+/* On the dock Messages is this game's chat and nothing else (pvcGameOnly in
+   preview-app.js), so there is no list of other chats to go back to. */
+html.cc-td #pv-chat-back { display: none !important; }
 /* Friend Messages, if it is ever over the table: inside the notch and the
    home bar, and with a close button a thumb can find in every mode. */
 html.cc-td #cc-msg-drawer:not(.ccm-page) {
@@ -19650,8 +19691,10 @@ html.cc-td #pv-chat-panel .pvc-hbtn {
 html.cc-td #pv-chat-close { font-size: 18px; }
 /* The unread count on the Messages button, readable at a glance. "Messages"
    fills a phone's rail edge to edge, so the count sits out on the corner,
-   clear of the last letter (measured on an iPhone SE and a Pixel 7). */
-html.cc-td .pv-btn-chat .chat-badge { top: -11px; right: -11px; font-size: 11px; min-width: 19px; height: 19px; line-height: 19px; }
+   clear of the last letter (measured on an iPhone SE and a Pixel 7), but
+   inside the rail's own edge: 11px out, it hung past the rail, and a browser
+   toolbar over the screen's edge cut it in half (IMG_5921). */
+html.cc-td .pv-btn-chat .chat-badge { top: -11px; right: calc(-1 * var(--td-rail-pad, 6px)); font-size: 11px; min-width: 19px; height: 19px; line-height: 19px; }
 html.cc-td #pv-chat-target-row label { font-size: 12px; }
 html.cc-td input, html.cc-td textarea { -webkit-user-select: text; user-select: text; }
 

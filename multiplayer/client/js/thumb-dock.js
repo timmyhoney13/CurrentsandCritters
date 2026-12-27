@@ -23,6 +23,9 @@
  *   3. ONE BIG BUTTON. It is always in the same place under the right thumb
  *      and always says what it will do: End Turn, Play Card, Pay 2,
  *      Discard 1. It is gold only when it is the thing this turn waits on.
+ *   4. A TAP IS A PRESS. Every button is pressed the moment the finger
+ *      lifts (fastTaps, at the bottom), because a phone's own tap can be
+ *      thrown away on the way to becoming a click.
  *
  * It decides NOTHING about the rules. Every glow is a legal action the server
  * sent, and every play goes through the game's own functions
@@ -98,20 +101,67 @@
   // ── 1. FIT ────────────────────────────────────────────────────────
   // One set of numbers from the screen's own height. A phone on its side is
   // 280 to 430 CSS px tall, a tablet 650 to 1000: the same layout, scaled.
-  var lastFit = "";
+  var lastFit = "", fitH = 0, fitScroll = false;
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  // The box the dock is really drawn in, measured. Its panels are fixed to
+  // the screen, so this is a fixed box over the whole screen, with the safe
+  // areas read off its padding. innerWidth and innerHeight can disagree with
+  // it (some browsers, a pinch-zoom), and a phone once kept a table sized for
+  // the keyboard-high sliver it had while a message was typed: small cards, a
+  // narrow Pool, INSPECT cut off (IMG_5921, 2026-12-26). A ResizeObserver on
+  // this box re-fits whenever it changes, whether or not the browser says so.
+  var vp = null;
+  function screenBox() {
+    if (!vp && document.body) {
+      vp = el("div"); vp.id = "td-vp"; vp.setAttribute("aria-hidden", "true");
+      vp.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;box-sizing:border-box;" +
+        "visibility:hidden;pointer-events:none;z-index:-1;" +
+        "padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);";
+      document.body.appendChild(vp);
+      if (window.ResizeObserver) new ResizeObserver(function () { refit(); }).observe(vp);
+    }
+    var r = vp ? vp.getBoundingClientRect() : null, cs = vp ? getComputedStyle(vp) : null;
+    function inset(k) { return cs ? Math.round(parseFloat(cs[k]) || 0) : 0; }
+    return {
+      w: (r && Math.round(r.width)) || window.innerWidth || 0,
+      h: (r && Math.round(r.height)) || window.innerHeight || 0,
+      st: inset("paddingTop"), sr: inset("paddingRight"), sb: inset("paddingBottom"), sl: inset("paddingLeft")
+    };
+  }
+  // A box being typed in brings up a keyboard, and in some browsers the
+  // keyboard makes the page shorter. The table is not re-fitted to the sliver
+  // that is left; it is re-fitted when the keyboard has gone.
+  function typing() {
+    var f = document.activeElement;
+    if (!f || f === document.body || f === root) return false;
+    if (f.isContentEditable || f.tagName === "TEXTAREA") return true;
+    return f.tagName === "INPUT" && !/^(button|checkbox|radio|range|color|file|submit|reset|image|hidden)$/i.test(f.type || "");
+  }
+  // Every way the screen can change size ends here.
+  function refit() {
+    if (!on() || root.classList.contains("td-kb")) return;
+    fit(); sync();
+  }
   function fit(force) {
     var g = $("pv-game");
     if (!g) return;
     if (!on()) {
-      if (lastFit) { lastFit = ""; FIT_VARS.forEach(function (k) { g.style.removeProperty(k); root.style.removeProperty(k); }); }
+      if (lastFit) { lastFit = ""; fitH = 0; fitScroll = false; FIT_VARS.forEach(function (k) { g.style.removeProperty(k); root.style.removeProperty(k); }); root.classList.remove("td-tight", "td-rail-scroll"); }
       return;
     }
-    var W = window.innerWidth || 0, H = window.innerHeight || 0;
+    var s = screenBox(), W = s.w, H = s.h;
     if (!W || !H) return;
-    var key = W + "x" + H;
+    if (!force && fitH && typing() && H < fitH - 80) return;
+    // A browser that keeps the page off the sides of the screen (a notch
+    // letterboxed, its own buttons down one side) can lay those buttons a few
+    // points over the page and not say so: the iPhone in IMG_5921 had its
+    // toolbar 6pt over the dock. On such a screen the dock keeps twice as far
+    // in from both edges. iOS gives the screen upright, so take its long side.
+    var longSide = Math.max(screen.width || 0, screen.height || 0);
+    var boxed = W > H && longSide > 0 && longSide - W >= 40;
+    var key = W + "x" + H + ":" + [s.st, s.sr, s.sb, s.sl].join(",") + (boxed ? ":b" : "");
     if (!force && key === lastFit) return;
-    lastFit = key;
+    lastFit = key; fitH = H;
     var top  = Math.round(clamp(H * 0.12, 40, 54));
     var cardH = Math.round(clamp(H * 0.24, 64, 138));
     var cardW = Math.round(cardH / 1.4);
@@ -125,6 +175,26 @@
     var btn  = Math.round(clamp(H * 0.115, 38, 52));
     var big  = Math.round(clamp(H * 0.2, 62, 104));
     var fs   = Math.round(clamp(H * 0.036, 12, 16) * 10) / 10;
+    // The rail: four buttons, a spring, the big button, a gap between each,
+    // inside 6px of padding and a 1px edge, 6px clear of the top bar and of
+    // the bottom. Under 310px of screen that did not fit and the big button
+    // went off the bottom. On a short screen everything comes down together
+    // (gaps and padding first, then the buttons, to what a thumb still hits);
+    // past that the rail scrolls with the big button held in sight.
+    var railIn = H - s.st - top - 6 - s.sb - 6 - 2;
+    var gap = 6, pad = 6, tight = false, scroll = false;
+    if (4 * btn + big + 5 * gap + 2 * pad > railIn) {
+      tight = true; gap = 4; pad = 4;
+      var room = railIn - 5 * gap - 2 * pad;
+      if (4 * btn + big > room) {
+        var k = room / (4 * btn + big);
+        btn = Math.max(30, Math.floor(btn * k));
+        big = Math.max(48, Math.floor(big * k));
+        scroll = 4 * btn + big > room;
+      }
+    }
+    root.classList.toggle("td-tight", tight);
+    fitScroll = scroll;
     var reefH = H - top - handH - 14;
     var hubH = clamp(reefH - 6, 110, 305);
     // A hub is half an animal, the Ocean, half an animal, and 14px of frame.
@@ -133,6 +203,7 @@
     var vars = {
       "--td-top": top + "px", "--td-tray": tray + "px", "--td-dock": dock + "px",
       "--td-btn": btn + "px", "--td-big": big + "px", "--td-pool-w": poolW + "px",
+      "--td-rail-gap": gap + "px", "--td-rail-pad": pad + "px", "--td-edge": (boxed ? 12 : 6) + "px",
       "--td-pool-h": Math.round(poolW * 1.4) + "px", "--td-hand-h": handH + "px",
       "--td-fs": fs + "px", "--td-fs-s": Math.max(11, fs - 1.5) + "px", "--td-fs-l": (fs + 2) + "px",
       "--hand-card-w": cardW + "px", "--hand-card-h": cardH + "px",
@@ -145,8 +216,10 @@
     Object.keys(vars).forEach(function (k) { (k.indexOf("--td-") === 0 ? root : g).style.setProperty(k, vars[k]); });
     try { if (window.__ccApplyHandLayout) window.__ccApplyHandLayout(); } catch (_) {}
     requestAnimationFrame(paintPager);
+    railCheck();
   }
   var FIT_VARS = ["--td-top", "--td-tray", "--td-dock", "--td-btn", "--td-big", "--td-pool-w", "--td-pool-h",
+    "--td-rail-gap", "--td-rail-pad", "--td-edge",
     "--td-hand-h", "--td-fs", "--td-fs-s", "--td-fs-l", "--hand-card-w", "--hand-card-h",
     "--ocean-w", "--ocean-h", "--mini-w", "--mini-h"];
 
@@ -339,10 +412,13 @@
     watchOpen("pv-chat-panel", "td-chat-open");
     watchOpen("cc-msg-drawer", "td-drawer-open");
 
-    window.addEventListener("resize", function () {
-      if (!on() || root.classList.contains("td-kb")) return;
-      fit(); sync();
-    });
+    // The ResizeObserver in screenBox() sees every change of the screen's box;
+    // these are for browsers without one, and for a phone turned round, which
+    // can report its new size a moment after it says it has turned.
+    window.addEventListener("resize", refit);
+    window.addEventListener("orientationchange", function () { [0, 150, 450, 1000].forEach(function (t) { setTimeout(refit, t); }); });
+    window.addEventListener("pageshow", refit);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refit(); });
     // The chip's words and the players' chips are measured in Cinzel and
     // Nunito: measure again once they have loaded.
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { seatKey = ""; if (on()) sync(); });
@@ -626,6 +702,11 @@
     if (!on()) return;
     build(); if (!ui) return;
     var b = B(); if (!b) return;
+    // The screen's size is checked again on every move: a change that every
+    // listener for one missed is put right by the next thing that happens at
+    // the table. (Cheap: one fixed box is measured, and fit() stops at once
+    // when the size is the one it already has.)
+    if (!root.classList.contains("td-kb")) fit();
     // A pick that the server no longer allows (the turn moved on, the card
     // left the hand) is dropped rather than left glowing.
     if (!b.myTurn()) { sel = null; mov = null; staged = null; }
@@ -651,6 +732,14 @@
     root.classList.toggle("td-draw-now", st.kind === "turn" && b.drawsTaken() > 0
       && acts().some(function (a) { return a.kind === "draw"; }));
     paintMenu();
+    railCheck();
+  }
+  // Whatever the rail's words come to (the big button's change every turn,
+  // and a browser's fonts are not ours), nothing is pushed off its foot: if
+  // its buttons overflow it, it scrolls, with the big button kept in sight.
+  function railCheck() {
+    var bar = $("pv-action-bar"); if (!bar || !on()) return;
+    root.classList.toggle("td-rail-scroll", fitScroll || bar.scrollHeight > bar.clientHeight + 1);
   }
   // The players' chips: every one keeps its face, its name and its score.
   // While they fit, names run to 84px; past that they are cut shorter; and
@@ -947,8 +1036,11 @@
     if (!td) { sel = null; mov = null; staged = null; starOff = false; }
     dockPieces(td);
     fit(true);
-    if (td) sync();
-    else {
+    if (td) {
+      sync();
+      // Messages on the dock is this game's chat and nothing else.
+      try { if (window.__ccChatGameOnly) window.__ccChatGameOnly(); } catch (_) {}
+    } else {
       ["td-st-card", "td-st-pay", "td-st-mine", "td-back-on", "td-draw-now"].forEach(function (c) { root.classList.remove(c); });
       document.querySelectorAll(".td-target,.td-veil,.td-chosen").forEach(function (h) { h.classList.remove("td-target", "td-veil", "td-chosen"); });
       document.querySelectorAll(".td-tap").forEach(function (x) { x.remove(); });
@@ -971,7 +1063,7 @@
   (function watchKeyboard() {
     var vv = window.visualViewport;
     if (!vv) return;
-    var full = vv.height;
+    var full = vv.height, wasUp = false;
     var kb = function () {
       var f = document.activeElement;
       var box = !!(f && f.closest && /^(INPUT|TEXTAREA)$/.test(f.tagName) && f.closest("#pv-chat-panel"));
@@ -984,11 +1076,86 @@
         root.style.setProperty("--td-kb-top", Math.round(vv.offsetTop) + "px");
         root.style.setProperty("--td-kb-h", Math.round(vv.height) + "px");
       }
+      // The keyboard has gone: the table is fitted again to the screen it is
+      // on now. Re-fitting waited while it was up, and the screen's last
+      // change of size may have come and gone in that time.
+      if (wasUp && !up) settle();
+      wasUp = up;
     };
+    // Now, and once the keyboard has finished sliding away.
+    var settle = function () { refit(); setTimeout(refit, 450); };
     vv.addEventListener("resize", kb);
     vv.addEventListener("scroll", kb);
     document.addEventListener("focusin", kb);
-    document.addEventListener("focusout", function () { setTimeout(kb, 60); });
+    document.addEventListener("focusout", function () { setTimeout(function () { kb(); if (!typing()) settle(); }, 60); });
+  })();
+
+  // ── A tap is a press ──────────────────────────────────────────────
+  // On an iPhone a tap is not a click yet when the finger lifts. Safari
+  // first rules out a double tap, a hover and a long press, then looks again
+  // at what is under the finger, and if that is not the very element it saw
+  // when the finger landed (the table repaints on every move the server
+  // sends) it drops the tap without a word. Players felt that as Play Card,
+  // Surf's Up and the Menu "rarely responding". So on the dock a clean tap
+  // on a button is pressed the moment the finger lifts, and the browser's
+  // own click, which would only come after, is cancelled (and dropped, if a
+  // browser sends it anyway). Cards are not buttons: picking one up,
+  // dragging it, and a swipe on the Pool or the reef stay with the game's
+  // own touch handling (setupTouchDrag in preview-app.js).
+  (function fastTaps() {
+    var SLOP = 12;        // px a finger may wander and still be a tap
+    var LONG_MS = 650;    // held longer than this is a hold, not a tap
+    var LATE_MS = 700;    // how long the browser's own late click is dropped
+    var PRESS = "button, [role='button'], .td-panel-scrim, #td-scrim, #pv-draw-deck";
+    var NOT = "input, textarea, select, label, [contenteditable='true'], [draggable='true'], .pv-hand-card";
+    var down = null, made = null, glide = null, glideUntil = 0;
+    function finger(list, id) {
+      for (var i = 0; list && i < list.length; i++) if (list[i].identifier === id) return list[i];
+      return null;
+    }
+    function pressable(t) {
+      var p = t && t.closest ? t.closest(PRESS) : null;
+      return p && !p.closest(NOT) ? p : null;
+    }
+    // A finger that lands on a list while it glides is stopping the list,
+    // not pressing whatever button the list carried under it.
+    document.addEventListener("scroll", function (e) {
+      glide = e.target; glideUntil = Date.now() + 120;
+    }, { capture: true, passive: true });
+    document.addEventListener("touchstart", function (e) {
+      down = null;
+      if (!on() || !e.touches || e.touches.length !== 1) return;
+      var f = e.touches[0], p = pressable(e.target);
+      if (!p) return;
+      if (Date.now() < glideUntil && glide && glide.contains && glide.contains(p)) return;
+      down = { el: p, id: f.identifier, x: f.clientX, y: f.clientY, at: Date.now() };
+    }, { capture: true, passive: true });
+    document.addEventListener("touchmove", function (e) {
+      if (!down) return;
+      var f = finger(e.changedTouches, down.id);
+      if (f && (Math.abs(f.clientX - down.x) > SLOP || Math.abs(f.clientY - down.y) > SLOP)) down = null;
+    }, { capture: true, passive: true });
+    document.addEventListener("touchcancel", function () { down = null; }, { capture: true, passive: true });
+    document.addEventListener("touchend", function (e) {
+      var d = down; down = null;
+      if (!d || !on() || !e.cancelable) return;
+      var f = finger(e.changedTouches, d.id), p = d.el;
+      if (!f || Date.now() - d.at > LONG_MS || p.disabled || !p.isConnected) return;
+      if (Math.abs(f.clientX - d.x) > SLOP || Math.abs(f.clientY - d.y) > SLOP) return;
+      var r = p.getBoundingClientRect();
+      if (f.clientX < r.left - SLOP || f.clientX > r.right + SLOP || f.clientY < r.top - SLOP || f.clientY > r.bottom + SLOP) return;
+      e.preventDefault();
+      made = { el: p, x: f.clientX, y: f.clientY, at: Date.now() };
+      p.click();
+    }, { capture: true, passive: false });
+    document.addEventListener("click", function (e) {
+      if (!made || !e.isTrusted) return;
+      if (Date.now() - made.at > LATE_MS) { made = null; return; }
+      var near = Math.abs(e.clientX - made.x) <= 24 && Math.abs(e.clientY - made.y) <= 24;
+      if (near || made.el === e.target || made.el.contains(e.target)) {
+        e.preventDefault(); e.stopImmediatePropagation(); made = null;
+      }
+    }, true);
   })();
 
   window.__ccThumb = {

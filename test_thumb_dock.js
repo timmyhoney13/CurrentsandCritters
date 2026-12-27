@@ -17,7 +17,12 @@
  * WHY. Every one of these broke while it was being built, each time with
  * every other test passing: the big button never turned gold (a stronger
  * rule), Messages opened below the screen (a size the panel could not see),
- * a long name broke mid-word, and the whole page slid 20px sideways.
+ * a long name broke mid-word, and the whole page slid 20px sideways. Then a
+ * real iPhone found what no emulator shows: buttons that "rarely" answered a
+ * tap, and a friends' chat over the table that only a far-right tap closed.
+ * And a screenshot from another browser (IMG_5921) found a table sized for a
+ * keyboard that had long gone, words a browser had grown, and a big button
+ * that a shorter screen pushed off the bottom.
  */
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path"), http = require("http");
@@ -72,6 +77,37 @@ check("the room's Start is pinned on screen on a touch or short screen",
   /@media \(max-height: 560px\), \(pointer: coarse\) \{[\s\S]{0,400}#pv-waiting-room \.wr-start-row \{\s*position: fixed;/.test(CSS));
 check("Surf's Up is on the dock, not in the Menu", /html\.cc-td #pv-action-bar > #pv-surf-btn \{/.test(CSS) && !/td-menu-surf/.test(DOCK));
 check("the turn chip keeps its words beside a full table", /html\.cc-td #td-top #pv-turn-banner \{[^}]*min-width: 176px;/.test(CSS));
+// The second iPhone report (2026-12-26): buttons "rarely responding", and a
+// friends' chat over the right of the table that only a far-right tap closed.
+check("a button is pressed when the finger lifts, and the browser's own click is cancelled",
+  /\(function fastTaps\(\) \{/.test(DOCK) && /e\.preventDefault\(\);\s*made = \{[^}]*\};\s*p\.click\(\);\s*\}, \{ capture: true, passive: false \}\);/.test(DOCK)
+  && /var NOT = "input, textarea, select, label, \[contenteditable='true'\], \[draggable='true'\], \.pv-hand-card";/.test(DOCK));
+check("no double-tap zoom anywhere on the dock", /html\.cc-td body \{ touch-action: manipulation; \}/.test(CSS));
+check("Messages on the dock is this game's chat, with no list of other chats",
+  /if \(pvcGameOnly\(\)\) \{ _pvcStashDraft\(\); pvcOpenRoom\(\); \}/.test(APP) && /html\.cc-td #pv-chat-back \{ display: none !important; \}/.test(CSS)
+  && /const otherUnread = \(_chatMuted\("dm"\) \|\| pvcGameOnly\(\)\) \? 0 : pvcOtherUnread\(\);/.test(APP));
+check("an open Messages leaves the dock's buttons pressable", /html\.cc-td\.td-chat-open #td-chat-scrim \{ top: var\(--td-Y0\); right: var\(--td-C1\); \}/.test(CSS));
+check("Surf's Up is never a dead button on the dock", /const _dock = document\.documentElement\.classList\.contains\("cc-td"\);\s*if \(btn && left > 0 && !_dock\) \{/.test(APP));
+// The third iPhone report (IMG_5921, 2026-12-26): "some of the screen is cut
+// off". The table was sized for the sliver left while a message was typed,
+// a browser grew the rail's words, and under 310px the big button went off
+// the bottom.
+check("the dock measures the box it is drawn in, and re-fits whenever that box changes",
+  /var s = screenBox\(\), W = s\.w, H = s\.h;/.test(DOCK) && /new ResizeObserver\(function \(\) \{ refit\(\); \}\)\.observe\(vp\);/.test(DOCK)
+  && /addEventListener\("orientationchange"/.test(DOCK) && /addEventListener\("pageshow", refit\)/.test(DOCK) && /addEventListener\("visibilitychange"/.test(DOCK));
+check("a keyboard never leaves the table at the sliver's size",
+  /if \(!force && fitH && typing\(\) && H < fitH - 80\) return;/.test(DOCK) && /if \(wasUp && !up\) settle\(\);/.test(DOCK)
+  && /if \(!root\.classList\.contains\("td-kb"\)\) fit\(\);\s*\/\/ A pick that the server no longer allows/.test(DOCK));
+check("a browser's own text size cannot grow the table's words",
+  /html\.cc-td, html\.cc-td body \{ -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; \}/.test(CSS));
+check("INSPECT takes its own line on a narrow tray, never cut to fit",
+  /html\.cc-td #pv-pool-area > \.pv-section-label \{[^}]*flex-wrap: wrap;[^}]*white-space: nowrap;/.test(CSS));
+check("the Messages count stays inside the rail", /\.pv-btn-chat \.chat-badge \{ top: -11px; right: calc\(-1 \* var\(--td-rail-pad, 6px\)\);/.test(CSS));
+check("the rail packs tighter on a short screen, then scrolls with the big button in sight",
+  /var railIn = H - s\.st - top - 6 - s\.sb - 6 - 2;/.test(DOCK) && /function railCheck\(\)/.test(DOCK)
+  && /html\.cc-td\.td-rail-scroll #pv-action-bar > #td-big \{ position: sticky; bottom: 0;/.test(CSS));
+check("where the browser keeps the page off the screen's sides, the dock keeps further in",
+  /var boxed = W > H && longSide > 0 && longSide - W >= 40;/.test(DOCK) && /--td-L: calc\(var\(--td-sl\) \+ var\(--td-edge\)\);/.test(CSS) && /--td-R: calc\(var\(--td-sr\) \+ var\(--td-edge\)\);/.test(CSS));
 if (process.argv[2] === "source") done();
 
 // ── 2. PLAY ───────────────────────────────────────────────────────────────
@@ -218,7 +254,12 @@ async function play(name, dev, bots) {
 
     // ── The Menu, Messages, the Pool ──
     await turn(); await sleep(1500);
+    // Every click, and who made it: the dock (on the touch itself) or the
+    // browser (its own click, which on the dock should never also come).
+    await c.eval(`(function(){ window.__tdClicks=[]; if (window.__tdClickWatch) return; window.__tdClickWatch=1; window.addEventListener("click", function(e){ window.__tdClicks.push((e.target.id||e.target.className||e.target.tagName)+":"+(e.isTrusted?"browser":"dock")); }, true); })()`);
+    const clicks = () => c.json(`(function(){ var k=window.__tdClicks||[]; window.__tdClicks=[]; return k; })()`);
     await tapOn(`"#pv-menu-btn"`); await sleep(500);
+    { const k = await clicks(); check("one tap on a button is one press, made when the finger lifts", k.length === 1 && k[0] === "pv-menu-btn:dock", JSON.stringify(k)); }
     const m = await c.json(`(function(){ var d=document.getElementById("pv-menu-drop"), r=d.getBoundingClientRect(); function shown(id){ var e=document.getElementById(id); return e && getComputedStyle(e).display!=="none" ? e.textContent.trim() : ""; }
       return { open: d.classList.contains("open"), fits: r.bottom<=innerHeight+1 && r.right<=innerWidth+1 && r.left>=-1, surf: shown("td-menu-surf"), full: shown("td-menu-full"), fsOk: !!(document.fullscreenEnabled||document.webkitFullscreenEnabled), bg: getComputedStyle(d).backgroundImage }; })()`);
     check("the Menu opens on screen, solid", m && m.open && m.fits && /gradient/.test(m.bg), JSON.stringify(m));
@@ -228,6 +269,8 @@ async function play(name, dev, bots) {
     await tapOn(`"#pv-chat-btn"`); await sleep(800);
     const ch = await c.json(`(function(){ var p=document.getElementById("pv-chat-panel"), r=p.getBoundingClientRect(); return { open: p.classList.contains("open") && r.width>0, fits: r.left>=-1 && r.top>=-1 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1, r:[r.left,r.top,r.right,r.bottom].map(Math.round) }; })()`);
     check("Messages opens on the screen", ch && ch.open && ch.fits, JSON.stringify(ch));
+    check("it is this game's chat, with no list of friends' chats to wander into",
+      !!(await c.eval(`(function(){ var v=document.querySelector("#pv-chat-panel .pvc-view.active"); return !!v && v.id==="pv-chat-view-room" && getComputedStyle(document.getElementById("pv-chat-back")).display==="none"; })()`)));
     check("its close is a thumb wide", !!(await c.eval(`(function(){ var b=window.__t.box("#pv-chat-close"); return b && b.w>=44 && b.h>=44 && b.on && b.hit; })()`)));
     await tapOn(`"#pv-chat-close"`); await sleep(500);
     check("the close closes it", !(await c.eval(`document.getElementById("pv-chat-panel").classList.contains("open")`)));
@@ -253,8 +296,85 @@ async function play(name, dev, bots) {
       check("tapping a Pool card reads it, with Draw this card to press", tapped && z && z.open && z.go && z.go.on && z.go.hit && z.go.h >= 40 && (await c.json("window.__t.hand()")).length === h0, JSON.stringify(Object.assign({ tapped }, z)));
       await tapOn(`"#pv-zoom-close"`); await sleep(500);
     }
+    // Messages open, then the dock's own buttons: they still press, and the
+    // chat stays where it is (a first tap that only closed it read as a
+    // button that did not work).
+    {
+      const chatOpen = () => c.eval(`document.getElementById("pv-chat-panel").classList.contains("open")`);
+      const surf = () => c.eval(`document.getElementById("pv-surf-btn").textContent.trim()`);
+      await tapOn(`"#pv-chat-btn"`); await sleep(700); await clicks();
+      const s0 = await surf();
+      await tapOn(`"#pv-surf-btn"`);
+      const s1 = await waitFor(async () => { const s = await surf(); return s !== s0 ? s : null; }, 6000);
+      check("with Messages open, Surf's Up still presses, and Messages stays open", !!s1 && await chatOpen(), JSON.stringify({ s0, s1 }));
+      await tapOn(`"#pv-surf-btn"`);
+      check("and pressed again it comes back", !!(await waitFor(async () => (await surf()) === s0, 6000)));
+      // A chat left on the list of every chat (the room's All chat can leave
+      // it there) opens on this game's chat at the table.
+      await c.eval(`document.getElementById("pv-chat-back").click()`); await sleep(300);
+      await tapOn(`"#pv-chat-btn"`); await sleep(500);
+      await tapOn(`"#pv-chat-btn"`); await sleep(700);
+      check("a chat left on the list of chats opens on this game's chat", !!(await c.eval(`(function(){ var v=document.querySelector("#pv-chat-panel .pvc-view.active"); return document.getElementById("pv-chat-panel").classList.contains("open") && !!v && v.id==="pv-chat-view-room"; })()`)));
+      await tapOn(`"#pv-chat-btn"`); await sleep(500);
+      check("and Messages closes it again", !(await chatOpen()));
+      // A swipe that starts on a button is a swipe: nothing is pressed.
+      const hb = await c.json(`window.__t.pt("#pv-help-btn")`); await clicks();
+      await c.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: hb[0], y: hb[1], radiusX: 6, radiusY: 6, id: 1 }] });
+      for (let i = 1; i <= 6; i++) { await sleep(20); await c.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: hb[0] - i * 7, y: hb[1] + i * 3, radiusX: 6, radiusY: 6, id: 1 }] }); }
+      await c.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(600);
+      const k = await clicks();
+      check("a swipe that starts on a button presses nothing", !k.some(x => /^pv-help-btn/.test(x)), JSON.stringify(k));
+    }
     const dlg = await c.json(`[["move-confirm-modal","open"],["end-turn-modal","open"],["pv-afk-modal","open"]].map(function(p){ var e=document.getElementById(p[0]); e.classList.add(p[1]); var r=e.getBoundingClientRect(), f=getComputedStyle(e).position; e.classList.remove(p[1]); return f==="fixed" && r.width>=innerWidth-1 && r.height>=innerHeight-1 ? "" : p[0]+" "+f; }).filter(Boolean).join(", ")`);
     check("a dialog covers the table, not squeezed into it", dlg === "", dlg);
+
+    // ── The screen it is on (IMG_5921) ──
+    {
+      const sizes = () => c.json(`(function(){ var s=getComputedStyle(document.documentElement); return [s.getPropertyValue("--td-tray").trim(), s.getPropertyValue("--td-btn").trim(), s.getPropertyValue("--td-edge").trim()]; })()`);
+      const short = Math.round(dev.h * 0.45);
+      const full = JSON.stringify(await sizes());
+      // A message typed while the keyboard makes the page short.
+      await tapOn(`"#pv-chat-btn"`); await sleep(700);
+      await c.eval(`(function(){ var t=document.querySelector("#pv-chat-panel textarea"); if (t) t.focus(); })()`);
+      await metrics(dev.w, short, true); await sleep(800);
+      const typed = JSON.stringify(await sizes());
+      await metrics(dev.w, dev.h, true); await sleep(300);
+      await c.eval(`document.activeElement && document.activeElement.blur()`); await sleep(1000);
+      const after = JSON.stringify(await sizes());
+      check("typing under a keyboard leaves the table its size, and the keyboard gone, it is all there", typed === full && after === full, JSON.stringify({ full, typed, after }));
+      await tapOn(`"#pv-chat-btn"`); await sleep(500);
+      // Short screens: the rail's buttons inside it, the big button on the
+      // glass, INSPECT whole, the unread count inside the rail.
+      const FITS = `(function(){ var o=[], bar=document.getElementById("pv-action-bar"), bb=bar.getBoundingClientRect(), H=innerHeight, cl=document.documentElement.classList;
+        var big=document.getElementById("td-big").getBoundingClientRect(); if (big.top < bb.top - 1 || big.bottom > Math.min(bb.bottom, H) + 1) o.push("the big button is off the rail or the screen");
+        if (!cl.contains("td-rail-scroll")) [].forEach.call(bar.children, function(e){ var r=e.getBoundingClientRect(); if (r.height && r.bottom > bb.bottom + 1) o.push("past the rail's foot: "+(e.id||e.className)); });
+        var ib=document.getElementById("pv-pool-expand-btn"), tr=document.getElementById("pv-center-strip").getBoundingClientRect(), r=ib.getBoundingClientRect();
+        if (ib.scrollWidth > ib.clientWidth + 1) o.push("INSPECT is wider than its pill"); if (r.left < tr.left + 1 || r.right > tr.right - 1) o.push("INSPECT is past the tray");
+        var bd=document.getElementById("pv-chat-badge"), was=bd.getAttribute("style"), txt=bd.textContent; bd.style.display="block"; bd.textContent="3";
+        var q=bd.getBoundingClientRect(); if (q.right > bb.right + 0.5) o.push("the unread count hangs past the rail"); if (was === null) bd.removeAttribute("style"); else bd.setAttribute("style", was); bd.textContent=txt;
+        return o.join("; "); })()`;
+      for (const h of [290, 250]) {
+        await metrics(dev.w, h, true); await sleep(900);
+        const f = await c.eval(FITS);
+        check(`${h}px tall: every button on the rail and on the screen, INSPECT whole`, f === "", f);
+      }
+      // A browser with its own buttons down the side of the screen (the page
+      // narrower than the screen): the dock keeps 12px in, not 6.
+      await c.send("Emulation.setDeviceMetricsOverride", { width: dev.w, height: dev.h, deviceScaleFactor: 2, mobile: true, screenWidth: dev.w + 124, screenHeight: dev.sh, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+      await sleep(900);
+      const edge = await c.json(`(function(){ var b=document.getElementById("pv-action-bar").getBoundingClientRect(), t=document.getElementById("pv-center-strip").getBoundingClientRect(); return { edge: getComputedStyle(document.documentElement).getPropertyValue("--td-edge").trim(), right: Math.round(innerWidth - b.right), left: Math.round(t.left) }; })()`);
+      const sl = (dev.insets && dev.insets.left) || 0, sr = (dev.insets && dev.insets.right) || 0;
+      check("where the browser keeps the page off the screen's sides, the dock keeps 12px in", edge && edge.edge === "12px" && edge.right === sr + 12 && edge.left === sl + 12, JSON.stringify(edge));
+      // The whole screen back, at the same page size: no event says so, and
+      // the dock is left fitted to a screen it is no longer on (as in IMG_5921,
+      // where a table stayed sized for a keyboard). The next thing that happens
+      // at the table puts it right.
+      await metrics(dev.w, dev.h, true); await sleep(900);
+      const stale = JSON.stringify(await sizes());
+      await c.eval(`window.__ccThumb.sync()`); await sleep(300);
+      const healed = JSON.stringify(await sizes());
+      check("a change no event reported is put right by the next repaint, everything where it was", stale !== full && healed === full, JSON.stringify({ full, stale, healed }));
+    }
     check("no JavaScript error the whole way", c.errors.length === 0, c.errors[0]);
 
     if (dev.phone) {
