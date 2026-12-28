@@ -29,21 +29,21 @@
   // (menu, game, practice, online): someone who finished that tour already
   // knows what its video shows, so it stays ticked.
   const VIDEOS = [
-    { key: "menu",     group: "start", file: "tut-menu",     len: "1:42", title: "The main menu",
+    { key: "menu",     group: "start", file: "tut-menu",     len: "2:05", title: "The main menu",
       desc: "Your profile, the Avatar Gallery, friend codes, clans, and the Level Pass." },
-    { key: "rules1",   group: "rules", file: "tut-rules-1",  len: "1:05", title: "The goal and setup",
+    { key: "rules1",   group: "rules", file: "tut-rules-1",  len: "1:19", title: "The goal and setup",
       desc: "What you are building, and how to set up the table." },
-    { key: "rules2",   group: "rules", file: "tut-rules-2",  len: "1:11", title: "Cards and turns",
+    { key: "rules2",   group: "rules", file: "tut-rules-2",  len: "1:27", title: "Cards and turns",
       desc: "What a card tells you, your one action a turn, and where animals go." },
-    { key: "rules3",   group: "rules", file: "tut-rules-3",  len: "1:15", title: "Paying and stars",
+    { key: "rules3",   group: "rules", file: "tut-rules-3",  len: "1:30", title: "Paying and stars",
       desc: "Sand dollars, matching symbols, star abilities, and how cards score." },
-    { key: "rules4",   group: "rules", file: "tut-rules-4",  len: "1:09", title: "The Pool and scoring",
+    { key: "rules4",   group: "rules", file: "tut-rules-4",  len: "1:25", title: "The Pool and scoring",
       desc: "The Pool, the end game card, and adding up a board." },
-    { key: "game",     group: "app",   file: "tut-game",     len: "1:45", title: "Playing a game",
+    { key: "game",     group: "app",   file: "tut-game",     len: "2:14", title: "Playing a game",
       desc: "Start a game, play an Ocean and pay for it, place a free lobster, and open Strategy." },
-    { key: "online",   group: "app",   file: "tut-online",   len: "1:07", title: "Online play and controls",
+    { key: "online",   group: "app",   file: "tut-online",   len: "1:25", title: "Online play and controls",
       desc: "Private rooms, bot ranks, chat commands, Surf's Up, and moving cards in your hand." },
-    { key: "practice", group: "app",   file: "tut-practice", len: "2:17", title: "Practice: B-Lob",
+    { key: "practice", group: "app",   file: "tut-practice", len: "2:49", title: "Practice: B-Lob",
       desc: "Choose B-Lob in Strategy, then stack lobsters on a reef and top them with a gull." },
   ];
   const GROUPS = [

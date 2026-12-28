@@ -90,8 +90,11 @@ const ROUTE = /re\.fullmatch\(r"\/video\/\(\[a-z0-9_-\]\+\\\.\(\?:mp4\|jpg\|vtt\
 check("the server's /video route is the one this test assumes", ROUTE);
 // Short, but long enough to show what was asked for: the 2026-12-28 pass
 // added friend codes, clans and the Level Pass to the menu, a Strategy
-// walk-through to the game, and the whole B-Lob plan (2:17) to practice.
-const MAX = 150;
+// walk-through to the game, and the whole B-Lob plan to practice. The same
+// day the narrator moved to a soft voice at a calm pace (about 165 words a
+// minute, down from about 205), which made every video about a fifth longer:
+// practice runs near three minutes.
+const MAX = 180;
 for (const v of VIDEOS) {
   const base = path.join(CLIENT, "video", v.file);
   const ok = ["mp4", "jpg", "vtt"].every(x => fs.existsSync(`${base}.${x}`));
