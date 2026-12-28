@@ -140,7 +140,26 @@
   // Every way the screen can change size ends here.
   function refit() {
     if (!on() || root.classList.contains("td-kb")) return;
-    fit(); sync();
+    unscroll(); fit(); sync();
+  }
+  // The page under the dock never scrolls (the body is clipped and every
+  // panel is fixed to the screen), so a scroll offset found here is one the
+  // browser left behind, most often an iPhone's keyboard that pushed the page
+  // up and did not put it back. Safari can then draw the fixed panels where
+  // they belong but answer a touch as if the page were still pushed (the
+  // kind of thing WebKit bug 254861 reports): a button that only works a
+  // little to one side of itself. Put the page back where it lives. Never
+  // while a box is being typed in (the keyboard is placing it) or while the
+  // player has pinched in to read something (scrolling then is their
+  // panning, not a leftover).
+  function unscroll() {
+    if (!on() || typing()) return;
+    var vv = window.visualViewport;
+    if (vv && Math.abs((vv.scale || 1) - 1) > 0.01) return;
+    var se = document.scrollingElement || document.documentElement;
+    if (!(window.scrollX || window.scrollY || (se && (se.scrollTop || se.scrollLeft)))) return;
+    try { window.scrollTo(0, 0); } catch (_) {}
+    if (se) { se.scrollTop = 0; se.scrollLeft = 0; }
   }
   function fit(force) {
     var g = $("pv-game");
@@ -1117,35 +1136,56 @@
       var p = t && t.closest ? t.closest(PRESS) : null;
       return p && !p.closest(NOT) ? p : null;
     }
+    // A press shows the instant the finger lands, not when the server's
+    // answer comes back: a move is a round trip, about 0.2 s from a phone,
+    // and the dock turns the browser's own tap flash off. It stays a moment
+    // past the lift so a quick tap is seen at all. A dim, never a squeeze
+    // (css: .td-pressed): nothing moves under the finger.
+    var lit = null, fading = null, fadeT = 0;
+    function light(el) {
+      if (fading) { clearTimeout(fadeT); fading.classList.remove("td-pressed"); fading = null; }
+      if (lit && lit !== el) lit.classList.remove("td-pressed");
+      lit = el; el.classList.add("td-pressed");
+    }
+    function unlight(linger) {
+      var el = lit; lit = null;
+      if (!el) return;
+      if (!linger) { el.classList.remove("td-pressed"); return; }
+      fading = el;
+      fadeT = setTimeout(function () { if (fading === el) { el.classList.remove("td-pressed"); fading = null; } }, 140);
+    }
     // A finger that lands on a list while it glides is stopping the list,
     // not pressing whatever button the list carried under it.
     document.addEventListener("scroll", function (e) {
       glide = e.target; glideUntil = Date.now() + 120;
     }, { capture: true, passive: true });
     document.addEventListener("touchstart", function (e) {
-      down = null;
+      down = null; unlight(false);   // a second finger (a pinch) is no press
       if (!on() || !e.touches || e.touches.length !== 1) return;
       var f = e.touches[0], p = pressable(e.target);
       if (!p) return;
       if (Date.now() < glideUntil && glide && glide.contains && glide.contains(p)) return;
       down = { el: p, id: f.identifier, x: f.clientX, y: f.clientY, at: Date.now() };
+      // Not a disabled button, and not the clear tap-off layers.
+      if (!p.disabled && !p.classList.contains("off") && !p.matches(".td-panel-scrim, #td-scrim")) light(p);
     }, { capture: true, passive: true });
     document.addEventListener("touchmove", function (e) {
       if (!down) return;
       var f = finger(e.changedTouches, down.id);
-      if (f && (Math.abs(f.clientX - down.x) > SLOP || Math.abs(f.clientY - down.y) > SLOP)) down = null;
+      if (f && (Math.abs(f.clientX - down.x) > SLOP || Math.abs(f.clientY - down.y) > SLOP)) { down = null; unlight(false); }
     }, { capture: true, passive: true });
-    document.addEventListener("touchcancel", function () { down = null; }, { capture: true, passive: true });
+    document.addEventListener("touchcancel", function () { down = null; unlight(false); }, { capture: true, passive: true });
     document.addEventListener("touchend", function (e) {
       var d = down; down = null;
-      if (!d || !on() || !e.cancelable) return;
+      if (!d || !on() || !e.cancelable) { unlight(false); return; }
       var f = finger(e.changedTouches, d.id), p = d.el;
-      if (!f || Date.now() - d.at > LONG_MS || p.disabled || !p.isConnected) return;
-      if (Math.abs(f.clientX - d.x) > SLOP || Math.abs(f.clientY - d.y) > SLOP) return;
+      if (!f || Date.now() - d.at > LONG_MS || p.disabled || !p.isConnected) { unlight(false); return; }
+      if (Math.abs(f.clientX - d.x) > SLOP || Math.abs(f.clientY - d.y) > SLOP) { unlight(false); return; }
       var r = p.getBoundingClientRect();
-      if (f.clientX < r.left - SLOP || f.clientX > r.right + SLOP || f.clientY < r.top - SLOP || f.clientY > r.bottom + SLOP) return;
+      if (f.clientX < r.left - SLOP || f.clientX > r.right + SLOP || f.clientY < r.top - SLOP || f.clientY > r.bottom + SLOP) { unlight(false); return; }
       e.preventDefault();
       made = { el: p, x: f.clientX, y: f.clientY, at: Date.now() };
+      unlight(true);
       p.click();
     }, { capture: true, passive: false });
     document.addEventListener("click", function (e) {

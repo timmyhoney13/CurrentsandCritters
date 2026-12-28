@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-27.2";
+  const APP_BUILD   = "2026-12-27.3";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -1187,12 +1187,20 @@
     if (act) sel.value = String(act.index);
   }
 
+  // When the card opened, so the click that opened it cannot also close it.
+  // A single click anywhere a card is shown opens this (INSPECT included,
+  // which no longer draws), and the big card covers the whole screen, so the
+  // SECOND click of a double-click lands on its backdrop, over wherever the
+  // small card was. Without this the card flashed open and shut for anyone
+  // who double-clicks (test_dock_every_browser.js caught it in Firefox).
+  let _zoomOpenedAt = 0;
   function openZoom(uid, name, text, species, handEntries, handIdx) {
     try { if (window.__ccThumb) window.__ccThumb.zoomReset(); } catch (_) {}
     _zoomHandEntries = Array.isArray(handEntries) ? handEntries : [];
     _zoomHandIdx     = (typeof handIdx === "number") ? handIdx : -1;
     _zoomPopulateCard(uid, name, text, species);
     _zoomUpdateNav();
+    _zoomOpenedAt = Date.now();
     document.getElementById("pv-zoom-modal").classList.add("open");
   }
 
@@ -1213,7 +1221,12 @@
   document.getElementById("pv-zoom-prev").addEventListener("click", () => _zoomNavTo(_zoomHandIdx - 1));
   document.getElementById("pv-zoom-next").addEventListener("click", () => _zoomNavTo(_zoomHandIdx + 1));
   document.getElementById("pv-zoom-modal").addEventListener("click", (e) => {
-    if (e.target === document.getElementById("pv-zoom-modal")) closeZoom();
+    if (e.target !== document.getElementById("pv-zoom-modal")) return;
+    // Long enough to swallow the tail of a double-click, short enough that a
+    // player who means to dismiss it never notices. The ✕ and Escape are not
+    // gated: those are deliberate.
+    if (Date.now() - _zoomOpenedAt < 400) return;
+    closeZoom();
   });
   // Arrow key navigation when zoom is open
   document.addEventListener("keydown", (e) => {
@@ -1248,12 +1261,19 @@
   })();
 
   // ── Pool overview modal ────────────────────────────────────────
-  // One timer for the whole modal, not one per card. It separates a single
-  // click (draw this card) from a double-click (zoom it), and the grid can be
-  // redrawn between the two clicks of a double-click: a timer owned by a card
-  // that no longer exists cannot be cancelled by the card that replaced it, so
-  // the player got the zoom AND a card they never asked to draw.
-  let _pmClickTimer = null;
+  // INSPECT ONLY INSPECTS. A card clicked or tapped in here opens big, the
+  // way a card in your hand does, with ‹ › (and a swipe, and the arrow keys)
+  // to page through the rest of the Pool. It never draws.
+  // It used to: on your turn, with a pool draw available, the same click
+  // waited 200ms (to tell it from a double-click) and then took that card
+  // into your hand and closed the window. So the one window built for
+  // looking before you choose was the one place where looking WAS choosing,
+  // on the turn where the choice could not be taken back ("do not have it
+  // pick it up for you", 2026-12-27, and first asked for 2026-11-13). The
+  // button says Inspect, its tooltip says "Browse all pool cards" and the
+  // in-game help says it "browses every card sitting in the Pool at full
+  // size": the code was the only thing that disagreed. Drawing lives where a
+  // click has always meant "take this": the pool strip and the deck.
   function openPoolModal() {
     document.getElementById("pv-pool-modal").classList.add("open");
     renderPoolModal();
@@ -1267,18 +1287,20 @@
     const pool = _latestPool;
     const actions = _latestPoolActions;
     const drawActions = actions.filter(a => a.kind === "draw");
-    // === 1, the same test renderPool() and _drawFromPool() use. A pool draw is
-    // one card; an action that is not draw_from_pool === 1 is one _drawFromPool()
-    // will refuse, so a looser gate here only wires a click up to a toast.
+    // === 1, the same test the pool strip uses. It decides one thing only:
+    // whether the hint below is worth showing. It gates no click, because no
+    // click in this window plays a move.
     const canDrawPool = drawActions.some(a => Number(a.draw_from_pool) === 1);
     const titleEl = document.getElementById("pv-pm-title");
     const hintEl  = document.getElementById("pv-pm-hint");
     const gridEl  = document.getElementById("pv-pm-grid");
     const emptyEl = document.getElementById("pv-pm-empty");
     titleEl.textContent = `Pool · ${pool.length} card${pool.length !== 1 ? "s" : ""}`;
-    const isSecondDrawModal = drawActions.length > 0 && !_latestPoolActions.some(a => a.kind !== "draw" && a.kind !== "end_turn");
-    if (isSecondDrawModal && canInteract && canDrawPool) {
-      hintEl.textContent = "Choose your 2nd card, click any pool card to draw it";
+    if (canInteract && canDrawPool && pool.length) {
+      // A player who could draw is told where the draw is, since it is not
+      // in here. (This used to say "click any pool card to draw it", which
+      // was the behaviour being removed.)
+      hintEl.textContent = "Cards open big here. To draw one, close this and pick it from the Pool.";
       hintEl.style.display = "";
     } else {
       hintEl.style.display = "none";
@@ -1295,21 +1317,24 @@
     // the 1s poll, 2.5s plus every push on SSE. A browser fires `click` only on
     // the element that saw both the press and the release, so a rebuild in that
     // gap sent the click to #pv-pm-grid, where nothing is listening, and the
-    // player clicked a card in Inspect and nothing happened at all, no draw, no
-    // zoom, no toast.
-    const sig = JSON.stringify([
+    // player clicked a card in Inspect and nothing happened at all.
+    // The pool's face uids in order, and nothing else: whether a draw is
+    // available changes nothing about these cards any more, so it no longer
+    // earns a rebuild under a pointer that is already on one.
+    const sig = JSON.stringify(
       pool.map(entry => {
         const f = (Array.isArray(entry.faces) && entry.faces.length > 0) ? entry.faces[0] : entry;
         return Number(f.uid ?? entry.entry_uid ?? entry.uid);
-      }),
-      canDrawPool && canInteract,
-    ]);
+      })
+    );
     if (gridEl.dataset.poolSig === sig && gridEl.children.length === pool.length) return;
     gridEl.dataset.poolSig = sig;
-    // These cards are about to stop existing, so nothing they armed may fire.
-    clearTimeout(_pmClickTimer);
     gridEl.innerHTML = "";
-    pool.forEach(entry => {
+    // The ‹ › of the big card page through this, as they page through your
+    // hand when a hand card is opened. A copy: the pool can change while the
+    // big card is open, and the pages should stay the ones you were reading.
+    const pages = pool.slice();
+    pool.forEach((entry, i) => {
       const face = (Array.isArray(entry.faces) && entry.faces.length > 0) ? entry.faces[0] : entry;
       const faceUid = Number(face.uid ?? entry.entry_uid ?? entry.uid);
       const card = document.createElement("div");
@@ -1326,29 +1351,14 @@
       nameEl.textContent = face.name || "";
       card.appendChild(imgWrap);
       card.appendChild(nameEl);
-      if (canDrawPool && canInteract) {
-        card.addEventListener("dblclick", e => {
-          e.stopPropagation();
-          clearTimeout(_pmClickTimer);
-          openZoom(faceUid, face.name, face.text, face.species);
-        });
-        card.addEventListener("click", e => {
-          e.stopPropagation();
-          clearTimeout(_pmClickTimer);
-          _pmClickTimer = setTimeout(() => {
-            closePoolModal();
-            // _poolDrawActions, not the snapshot this card was built from: a
-            // card now outlives the render that made it, and the strip's own
-            // click handler reads the live list for the same reason.
-            _drawFromPool(_poolDrawActions || drawActions, faceUid);
-          }, 200);
-        });
-      } else {
-        card.addEventListener("click", e => {
-          e.stopPropagation();
-          openZoom(faceUid, face.name, face.text, face.species);
-        });
-      }
+      // One handler, for everybody, on every turn: no turn state, no draw
+      // state, no branch that can submit a move. The card opens at once (no
+      // timer waiting to see whether a second click is coming) and Inspect
+      // stays open behind it, so closing the big card goes back to the Pool.
+      card.addEventListener("click", e => {
+        e.stopPropagation();
+        openZoom(faceUid, face.name, face.text, face.species, pages, i);
+      });
       gridEl.appendChild(card);
     });
   }

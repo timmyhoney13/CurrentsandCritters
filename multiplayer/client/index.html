@@ -261,7 +261,12 @@
       transition: opacity .15s ease;
       z-index: 30;
     }
-    .deck-pile-btn:hover .deck-tip { opacity: 1; }
+    /* A mouse's tip only: on an iPhone or iPad a tap is a hover first, and
+       Safari takes a tap that makes something appear as "show me", so the
+       deck would draw only on the second tap. */
+    @media (hover: hover) {
+      .deck-pile-btn:hover .deck-tip { opacity: 1; }
+    }
 
     .control-row {
       display: flex;

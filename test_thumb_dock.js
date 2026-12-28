@@ -80,7 +80,7 @@ check("the turn chip keeps its words beside a full table", /html\.cc-td #td-top 
 // The second iPhone report (2026-12-26): buttons "rarely responding", and a
 // friends' chat over the right of the table that only a far-right tap closed.
 check("a button is pressed when the finger lifts, and the browser's own click is cancelled",
-  /\(function fastTaps\(\) \{/.test(DOCK) && /e\.preventDefault\(\);\s*made = \{[^}]*\};\s*p\.click\(\);\s*\}, \{ capture: true, passive: false \}\);/.test(DOCK)
+  /\(function fastTaps\(\) \{/.test(DOCK) && /e\.preventDefault\(\);\s*made = \{[^}]*\};\s*(unlight\(true\);\s*)?p\.click\(\);\s*\}, \{ capture: true, passive: false \}\);/.test(DOCK)
   && /var NOT = "input, textarea, select, label, \[contenteditable='true'\], \[draggable='true'\], \.pv-hand-card";/.test(DOCK));
 check("no double-tap zoom anywhere on the dock", /html\.cc-td body \{ touch-action: manipulation; \}/.test(CSS));
 check("Messages on the dock is this game's chat, with no list of other chats",
@@ -108,6 +108,62 @@ check("the rail packs tighter on a short screen, then scrolls with the big butto
   && /html\.cc-td\.td-rail-scroll #pv-action-bar > #td-big \{ position: sticky; bottom: 0;/.test(CSS));
 check("where the browser keeps the page off the screen's sides, the dock keeps further in",
   /var boxed = W > H && longSide > 0 && longSide - W >= 40;/.test(DOCK) && /--td-L: calc\(var\(--td-sl\) \+ var\(--td-edge\)\);/.test(CSS) && /--td-R: calc\(var\(--td-sr\) \+ var\(--td-edge\)\);/.test(CSS));
+// The fourth report, in Safari (2026-12-27): "the buttons do not activate
+// where they are, you have to click on the right side of it". Iphone.com.PNG
+// shows why: after the switch to viewport-fit=cover the dock was drawn 956pt
+// wide while a panel fixed to the right edge still sat where the 832pt page
+// had put it, 124pt (both notch margins) out of place.
+check("on an iPhone or iPad the viewport is never rewritten for the dock, and never viewport-fit=cover",
+  /var THUMB = IOS \? NORMAL : "[^"]*viewport-fit=cover";/.test(DEV) && !/NORMAL \+= "[^"]*viewport-fit/.test(DEV));
+check("the shut Friend Messages drawer is hidden, so it can never be seen or touched where a browser misplaces it",
+  /#cc-msg-drawer \{[^}]*visibility: hidden;[^}]*transition: transform \.28s cubic-bezier\(\.4,0,\.2,1\), visibility 0s linear \.28s;/.test(CSS)
+  && /#cc-msg-drawer\.open \{\s*transform: translateX\(0\); visibility: visible;/.test(CSS)
+  && /#cc-msg-drawer\.ccm-page \{[^}]*visibility: visible;/.test(CSS));
+check("a scroll the keyboard left behind is undone, so a touch lands where the panel is drawn (WebKit 254861)",
+  /function refit\(\) \{\s*if \(!on\(\) \|\| root\.classList\.contains\("td-kb"\)\) return;\s*unscroll\(\); fit\(\); sync\(\);/.test(DOCK)
+  && /function unscroll\(\) \{\s*if \(!on\(\) \|\| typing\(\)\) return;/.test(DOCK) && /Math\.abs\(\(vv\.scale \|\| 1\) - 1\) > 0\.01\) return;/.test(DOCK));
+// "The touch response is very slow": a move is a round trip away (about
+// 0.2 s from a phone) and the dock turns the browser's own tap flash off, so
+// the press itself has to show, from the instant the finger lands.
+check("every dock button shows a press the instant a finger lands, and it only dims: nothing moves under the finger",
+  /down = \{ el: p, id: f\.identifier[^\n]*\n[^\n]*\n\s*if \(!p\.disabled[^\n]*light\(p\);/.test(DOCK)
+  && /unlight\(true\);\s*p\.click\(\);/.test(DOCK)
+  && /html\.cc-td \.td-pressed \{ filter: brightness\(\.\d+\); \}/.test(CSS));
+// On an iPhone or iPad a tap is a hover first, and a tap whose hover makes
+// something appear is taken by Safari as "show me": the click never comes,
+// and the button needs a second tap. Anything shown on hover alone belongs
+// inside @media (hover: hover).
+function hoverReveals() {
+  // The pay coin exists only while paying, and is always shown then.
+  const OK = [/^\.pv-hand-card:hover \.pv-pay-discard-btn$/];
+  const srcs = [];
+  fs.readdirSync(path.join(CLIENT, "css")).filter(f => f.endsWith(".css")).forEach(f => srcs.push(["css/" + f, fs.readFileSync(path.join(CLIENT, "css", f), "utf8")]));
+  fs.readdirSync(CLIENT).filter(f => f.endsWith(".html")).forEach(f => { const h = fs.readFileSync(path.join(CLIENT, f), "utf8"), re = /<style[^>]*>([\s\S]*?)<\/style>/g; let m; while ((m = re.exec(h))) srcs.push([f, m[1]]); });
+  const bad = [];
+  srcs.forEach(([name, raw]) => {
+    const css = raw.replace(/\/\*[\s\S]*?\*\//g, ""), stack = [];
+    let buf = "";
+    for (let i = 0; i < css.length; i++) {
+      const c = css[i];
+      if (c === "{") {
+        const pre = buf.trim(); buf = "";
+        if (pre.startsWith("@")) { stack.push(pre); continue; }
+        const j = css.indexOf("}", i), body = css.slice(i + 1, j); i = j;
+        if (stack.some(p => /\(\s*(any-)?hover\s*:\s*hover\s*\)/.test(p))) continue;
+        if (!/opacity\s*:\s*(1|0?\.[1-9])|visibility\s*:\s*visible|display\s*:\s*(?!none)[a-z]/.test(body)) continue;
+        pre.split(/,(?![^(]*\))/).map(x => x.trim()).forEach(sel => {
+          const m = /:hover(.*)$/.exec(sel);
+          if (m && /\S/.test(m[1].replace(/::?[\w-]+(\([^)]*\))?/g, "")) && !OK.some(r => r.test(sel))) bad.push(name + ": " + sel);
+        });
+      } else if (c === "}") { stack.pop(); buf = ""; }
+      else if (c === ";" && !stack.length) buf = "";
+      else buf += c;
+    }
+  });
+  return bad;
+}
+const reveals = hoverReveals();
+check("nothing appears on hover alone where there is no real hover, so no first tap is swallowed", reveals.length === 0, reveals.join(" | "));
 if (process.argv[2] === "source") done();
 
 // ── 2. PLAY ───────────────────────────────────────────────────────────────
@@ -221,7 +277,12 @@ async function play(name, dev, bots) {
     check("the game starts and my turn comes", !!(await turn())); await sleep(1500);
     await calm();   // a real finger on the glass
     check("a touch puts the thumb dock on", !!(await waitFor(() => c.eval(`document.documentElement.classList.contains("cc-td")`), 4000)));
-    check("at the screen's own size, no zooming", /user-scalable=no/.test(await c.eval(`document.querySelector('meta[name=viewport]').content`)));
+    // This Chrome reports a Mac with touch points, which is how an iPad
+    // reports itself, so it gets what an iPhone and an iPad get: the page's
+    // own viewport, at the screen's own size, never rewritten for the dock.
+    { const vpm = await c.eval(`document.querySelector('meta[name=viewport]').content`);
+      check("at the screen's own size, and the viewport Safari started with (no viewport-fit=cover)",
+        vpm === "width=device-width, initial-scale=1.0, maximum-scale=1.0", vpm); }
     const lay = await c.eval(LAYOUT); check("everything in its place, a thumb wide and readable", lay === "", lay);
     let st = await c.json("window.__t.st()");
     check("the turn says what to do, and the big button says why it waits", st && st.kind === "turn" && /draw 2/i.test(st.hint) && st.big.off, JSON.stringify(st));
@@ -359,16 +420,26 @@ async function play(name, dev, bots) {
         check(`${h}px tall: every button on the rail and on the screen, INSPECT whole`, f === "", f);
       }
       // A browser with its own buttons down the side of the screen (the page
-      // narrower than the screen): the dock keeps 12px in, not 6.
-      await c.send("Emulation.setDeviceMetricsOverride", { width: dev.w, height: dev.h, deviceScaleFactor: 2, mobile: true, screenWidth: dev.w + 124, screenHeight: dev.sh, screenOrientation: { type: "landscapePrimary", angle: 90 } });
-      await sleep(900);
-      const edge = await c.json(`(function(){ var b=document.getElementById("pv-action-bar").getBoundingClientRect(), t=document.getElementById("pv-center-strip").getBoundingClientRect(); return { edge: getComputedStyle(document.documentElement).getPropertyValue("--td-edge").trim(), right: Math.round(innerWidth - b.right), left: Math.round(t.left) }; })()`);
+      // narrower than the screen): the dock keeps 12px in, not 6. Safari on a
+      // notched iPhone is one now (it keeps the notch margins itself), so a
+      // device that starts that way is shown the other kind of screen: a page
+      // as wide as its screen, 6px in.
+      const edgeNow = () => c.json(`(function(){ var b=document.getElementById("pv-action-bar").getBoundingClientRect(), t=document.getElementById("pv-center-strip").getBoundingClientRect(); return { edge: getComputedStyle(document.documentElement).getPropertyValue("--td-edge").trim(), right: Math.round(innerWidth - b.right), left: Math.round(t.left) }; })()`);
       const sl = (dev.insets && dev.insets.left) || 0, sr = (dev.insets && dev.insets.right) || 0;
-      check("where the browser keeps the page off the screen's sides, the dock keeps 12px in", edge && edge.edge === "12px" && edge.right === sr + 12 && edge.left === sl + 12, JSON.stringify(edge));
-      // The whole screen back, at the same page size: no event says so, and
-      // the dock is left fitted to a screen it is no longer on (as in IMG_5921,
-      // where a table stayed sized for a keyboard). The next thing that happens
-      // at the table puts it right.
+      const boxedDev = dev.sw - dev.w >= 40;
+      if (boxedDev) {
+        const e0 = await edgeNow();
+        check("Safari keeping the notch margins, the dock keeps 12px in from them", e0 && e0.edge === "12px" && e0.right === sr + 12 && e0.left === sl + 12, JSON.stringify(e0));
+      }
+      await c.send("Emulation.setDeviceMetricsOverride", { width: dev.w, height: dev.h, deviceScaleFactor: 2, mobile: true, screenWidth: boxedDev ? dev.w : dev.w + 124, screenHeight: dev.sh, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+      await sleep(900);
+      const edge = await edgeNow();
+      if (boxedDev) check("a page as wide as its screen keeps 6px in", edge && edge.edge === "6px" && edge.right === sr + 6 && edge.left === sl + 6, JSON.stringify(edge));
+      else check("where the browser keeps the page off the screen's sides, the dock keeps 12px in", edge && edge.edge === "12px" && edge.right === sr + 12 && edge.left === sl + 12, JSON.stringify(edge));
+      // The device's own screen back, at the same page size: no event says
+      // so, and the dock is left fitted to a screen it is no longer on (as in
+      // IMG_5921, where a table stayed sized for a keyboard). The next thing
+      // that happens at the table puts it right.
       await metrics(dev.w, dev.h, true); await sleep(900);
       const stale = JSON.stringify(await sizes());
       await c.eval(`window.__ccThumb.sync()`); await sleep(300);
@@ -411,7 +482,9 @@ process.on("exit", cleanup); ["SIGINT", "SIGTERM", "SIGALRM"].forEach(g => proce
   MEM["_thumb_app.js"] = patched;
   MEM["_thumb_page.html"] = HTML.replace(/\/js\/preview-app\.js\?[^"]*/g, "/_thumb_app.js");
   check("the game server came up", !!(await waitFor(async () => /"ok"\s*:\s*true/.test(await get(`http://127.0.0.1:${GAME}/api/health`)), 60000)));
-  await play("iPhone 15 in Safari, sideways", { w: 852, h: 342, sw: 852, sh: 393, phone: true, insets: { left: 59, right: 59, bottom: 21 } }, 3);
+  // Safari keeps the notch margins itself now (no viewport-fit=cover), so
+  // the page is the 852pt screen less 59pt each side, as in Chrome on an iPhone.
+  await play("iPhone 15 in Safari, sideways", { w: 734, h: 342, sw: 852, sh: 393, phone: true, insets: { bottom: 21 } }, 3);
   await play("iPad Air in Safari, sideways", { w: 1180, h: 770, sw: 1180, sh: 820, insets: { bottom: 20 } }, 5);
   await play("iPhone SE in Safari, sideways, a full table", { w: 667, h: 320, sw: 667, sh: 375 }, 7);
   done();

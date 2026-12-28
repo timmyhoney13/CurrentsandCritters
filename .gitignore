@@ -543,6 +543,13 @@
 !test_mobile_layout.js
 !test_mobile_nothing_cut_off.js
 !test_thumb_dock.js
+# The thumb dock and the table in every browser engine (WebKit for Safari and
+# every iPhone/iPad browser, Chromium for Chrome/Edge/Android, Gecko for
+# Firefox): nothing rewrites the viewport on an iPhone or iPad, the closed
+# drawer cannot be touched, every button presses wherever it is touched and
+# shows the press at once, the table never scrolls, and INSPECT reads cards
+# without drawing. Plays real turns against bots, by hand.
+!test_dock_every_browser.js
 # Weekly Challenges: daily challenges were retired (1.6.54), and the weekly
 # strip now starts CLOSED. Proves the daily system left no stumps behind, no
 # pool, no state, no reporting hook, and none of the per-payload observer state

@@ -1627,7 +1627,17 @@
       height: 100vh;
       height: 100dvh;
       /* overflow: hidden removed, it was clipping the absolutely-positioned
-         menu dropdown. html/body already has overflow:hidden to block scroll. */
+         menu dropdown. html/body already has overflow:hidden to block scroll.
+         But hidden is not still: the background layer below bleeds 2.5% past
+         every edge (and is scaled), which made the page 34px wider and 22px
+         taller than the window in every browser, so a scrollIntoView, a
+         focus or a find-in-page could push the whole table sideways under
+         its own fixed panels. clip, not hidden: it cuts the bleed off at
+         the table's edge (the window's edge: this box is the whole window)
+         and makes nothing a scroll box, so the Menu, which drops inside the
+         table, is untouched. The phone dock has done the same since
+         2026-12-26. A browser without clip (Safari before 16) ignores it. */
+      overflow: clip;
       background: #050d1a;
       position: relative;
     }
@@ -2060,7 +2070,13 @@
       border: 5px solid transparent;
       border-top-color: var(--cr-gold);
     }
-    .pv-deck-pile:hover .pv-deck-tip { opacity: 1; transform: translateX(-50%) translateY(-2px); }
+    /* Only where there is a real hover. On an iPhone or iPad a tap is a hover
+       first, and a tap whose hover makes something appear is treated by
+       Safari as "show me", not "press": the click never comes, and the
+       player has to tap again. The board peek (_canHoverPeek) asks the same. */
+    @media (hover: hover) {
+      .pv-deck-pile:hover .pv-deck-tip { opacity: 1; transform: translateX(-50%) translateY(-2px); }
+    }
 
     /* Pool */
     #pv-pool-area { display: flex; flex-direction: column; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -5352,7 +5368,12 @@
       transition: opacity .15s ease, transform .15s ease;
       z-index: 60;
     }
-    #tut-deck-pile:hover .tut-deck-tip { opacity: 1; transform: translateX(-50%) translateY(-2px); }
+    /* Where there is a real hover only, like the table's own deck tip: on an
+       iPhone or iPad a tap that makes a tip appear is taken as "show me", and
+       the tutorial's "tap the deck" step would answer only a second tap. */
+    @media (hover: hover) {
+      #tut-deck-pile:hover .tut-deck-tip { opacity: 1; transform: translateX(-50%) translateY(-2px); }
+    }
     #tut-my-board-area {
       display: flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0;
     }
@@ -5433,7 +5454,11 @@
       font-size: 11px; line-height: 1.5; pointer-events: none;
       box-shadow: 0 8px 24px rgba(0,0,0,.8);
     }
-    .tut-hand-card:hover .tut-card-tip { display: block; }
+    /* Mouse only, for the same reason: a tip that appears under a finger
+       makes Safari swallow the tap that was picking the card. */
+    @media (hover: hover) {
+      .tut-hand-card:hover .tut-card-tip { display: block; }
+    }
     .tut-card-tip .tip-name { font-weight: 800; color: var(--gold); font-size: 12px; margin-bottom: 2px; }
     .tut-card-tip .tip-meta { color: var(--muted); font-size: 10px; margin-bottom: 5px; }
     .tut-card-tip .tip-body { color: var(--text); font-size: 11px; }
@@ -13872,14 +13897,24 @@
       position: fixed; top: 0; right: 0; bottom: 0;
       width: 380px; max-width: 92vw; z-index: 9700;
       transform: translateX(100%);
-      transition: transform .28s cubic-bezier(.4,0,.2,1);
+      /* Shut, it is also hidden, once it has finished sliding out. Parked
+         just past the right edge it was still drawn, and when Safari placed
+         a fixed layer off by the notch margins (Iphone.com.PNG, 2026-12-26)
+         "Friend Messages" stuck 124pt into the table: something a player
+         could see over the buttons and never close. Hidden, it cannot be
+         seen or touched wherever a browser puts it. */
+      visibility: hidden;
+      transition: transform .28s cubic-bezier(.4,0,.2,1), visibility 0s linear .28s;
       display: flex; flex-direction: column;
       background: linear-gradient(180deg, rgba(225,243,255,.97) 0%, rgba(200,230,250,.97) 100%);
       backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
       border-left: 1px solid rgba(120,190,235,.55);
       box-shadow: -8px 0 40px rgba(0,50,120,.22);
     }
-    #cc-msg-drawer.open { transform: translateX(0); }
+    #cc-msg-drawer.open {
+      transform: translateX(0); visibility: visible;
+      transition: transform .28s cubic-bezier(.4,0,.2,1), visibility 0s linear 0s;
+    }
     /* When inside a game room, make it a touch wider */
     #cc-msg-drawer.in-game { width: 420px; }
     .ccm-header {
@@ -14132,6 +14167,7 @@
       /* relative, not static: the background sheet is absolute-positioned
          against the drawer and must stay inside it in page mode too. */
       position: relative; inset: auto; transform: none; width: 100%; max-width: none;
+      visibility: visible;   /* a page is never "shut" (see the hidden drawer above) */
       height: clamp(520px, 74vh, 900px); z-index: auto;
       border: 1px solid rgba(120,190,235,.55); border-radius: 20px; overflow: hidden;
       box-shadow: 0 14px 44px rgba(0,50,120,.16);
@@ -15533,8 +15569,14 @@
       content: ""; position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
       border: 5px solid transparent; border-bottom-color: #2476c9;
     }
-    .ph-help-btn:hover .ph-help-tip,
     .ph-help-btn:focus-visible .ph-help-tip { opacity: 1; transform: translateX(-50%) translateY(0); }
+    /* The mouse's tip, not a finger's: on an iPhone or iPad a first tap on
+       the gear would make "Settings" fade in, and Safari takes a tap that
+       makes something appear as a hover to show it, so Settings would only
+       open on the second tap. */
+    @media (hover: hover) {
+      .ph-help-btn:hover .ph-help-tip { opacity: 1; transform: translateX(-50%) translateY(0); }
+    }
 
     /* ══ HELP & FEEDBACK modal ═══════════════════════════════════════ */
     #ph-help-modal {
@@ -18858,7 +18900,10 @@ body.cc-device-mobile #pv-hand.payment-active .pv-hand-card .pv-pay-discard-btn 
    (Messages, the toasts and the draw notice live outside #pv-game) and the
    card sizes on #pv-game; the numbers below are an iPhone held sideways, for
    the instant before it has. The safe areas (a notch, the home bar) are padded
-   out with env(), which viewport-fit=cover makes real.
+   out with env(). On an iPhone or iPad the browser keeps the notch margins
+   itself (device-select.js never asks Safari for viewport-fit=cover: switched
+   on mid-game it left Safari touching panels away from where it drew them),
+   so there env() reads 0 at the sides and fit() pads a boxed screen instead.
 
    Colour follows the table: shell cream panels on the reef art, navy words,
    and gold only for the one thing the turn is waiting on. */
@@ -19498,6 +19543,12 @@ html.cc-td #pv-action-bar > #td-big.off {
 }
 html.cc-td #pv-action-bar > #td-big:active { transform: scale(.97); }
 html.cc-td #pv-action-bar > #td-big.off:active { transform: none; }
+/* Every dock button, pressed: from the instant a finger lands until a
+   moment after it lifts (thumb-dock.js, fastTaps). The answer to a move is a
+   round trip away and the browser's own tap flash is off, so without this a
+   tap showed nothing until the server spoke. Dimmed, never moved or
+   shrunk: nothing shifts under the finger, and every edge still counts. */
+html.cc-td .td-pressed { filter: brightness(.86); }
 
 /* No "Still your turn" bubble here. The turn chip already says PLAY AGAIN,
    and the big button turns gold ("End Turn / when you're done") the moment

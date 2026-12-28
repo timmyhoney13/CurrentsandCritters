@@ -265,7 +265,26 @@
     // turned (the game is played the long way, asked for on 2026-11-18). A
     // touch laptop cannot be turned, so a tall window there keeps the old
     // mobile table rather than being told to do the impossible.
-    var THUMB = "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+    //
+    // ON AN iPHONE OR iPAD THE VIEWPORT IS NEVER TOUCHED. The dock keeps the
+    // page's own NORMAL viewport, word for word, so nothing is rewritten when
+    // a match starts or ends. It used to switch to viewport-fit=cover in the
+    // middle of the session, and Safari did not move everything with it: in
+    // Iphone.com.PNG (2026-12-26, an iPhone 16 Pro Max sideways) the dock was
+    // drawn 956pt wide while the closed Friend Messages drawer, fixed to the
+    // right edge, sat at x=832, where an 832pt-wide page (the screen less both
+    // 62pt notch margins: the page before the switch) puts it, 124pt out of
+    // place. A fixed layer drawn in one place and touched in another is a
+    // button that only answers a tap to its right, which is what was
+    // reported ("you have to tap very far right", then "in Safari the
+    // buttons do not activate where they are, you have to click on the right
+    // side"). viewport-fit=cover is also open WebKit bug 301108 on iOS 26.
+    // Without it Safari keeps the notch margins itself, as Chrome on an
+    // iPhone always has, and the dock already fits that box (thumb-dock.js:
+    // --td-edge where it is boxed). user-scalable=no buys nothing there
+    // either: Safari has ignored it since iOS 10. Other browsers keep the
+    // old line.
+    var THUMB = IOS ? NORMAL : "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
     var PHONE_MAX_SHORT_EDGE = 600;   // every phone is under it, every tablet over
     var gateEl = null, _tdOn = null, _gateOn = null, _lastUp = null;
     function upright() {
