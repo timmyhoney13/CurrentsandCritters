@@ -6,7 +6,7 @@
   // ════════════════════════════════════════════════════════════════
   // The tutorials used to be click-through tours: a popup per step, and a
   // rigged game the player had to drive to get to the next one. They are
-  // videos now, each about a minute, and nothing has to be clicked through.
+  // videos now, a minute or two each, and nothing has to be clicked through.
   //
   //   • Start here: the main menu, on its own at the top of the list, one
   //     screen per narrated line.
@@ -29,22 +29,22 @@
   // (menu, game, practice, online): someone who finished that tour already
   // knows what its video shows, so it stays ticked.
   const VIDEOS = [
-    { key: "menu",     group: "start", file: "tut-menu",     len: "1:07", title: "The main menu",
-      desc: "Your profile, the four ways to play, and every tab down the side." },
-    { key: "rules1",   group: "rules", file: "tut-rules-1",  len: "0:59", title: "The goal and setup",
+    { key: "menu",     group: "start", file: "tut-menu",     len: "1:42", title: "The main menu",
+      desc: "Your profile, the Avatar Gallery, friend codes, clans, and the Level Pass." },
+    { key: "rules1",   group: "rules", file: "tut-rules-1",  len: "1:05", title: "The goal and setup",
       desc: "What you are building, and how to set up the table." },
-    { key: "rules2",   group: "rules", file: "tut-rules-2",  len: "0:59", title: "Cards and turns",
+    { key: "rules2",   group: "rules", file: "tut-rules-2",  len: "1:11", title: "Cards and turns",
       desc: "What a card tells you, your one action a turn, and where animals go." },
-    { key: "rules3",   group: "rules", file: "tut-rules-3",  len: "1:04", title: "Paying and stars",
+    { key: "rules3",   group: "rules", file: "tut-rules-3",  len: "1:15", title: "Paying and stars",
       desc: "Sand dollars, matching symbols, star abilities, and how cards score." },
-    { key: "rules4",   group: "rules", file: "tut-rules-4",  len: "0:58", title: "The Pool and scoring",
+    { key: "rules4",   group: "rules", file: "tut-rules-4",  len: "1:09", title: "The Pool and scoring",
       desc: "The Pool, the end game card, and adding up a board." },
-    { key: "game",     group: "app",   file: "tut-game",     len: "1:06", title: "Playing a game",
-      desc: "Start a game, draw, play an Ocean, pay for it, and fire a star." },
-    { key: "online",   group: "app",   file: "tut-online",   len: "0:56", title: "Online play and controls",
-      desc: "Private rooms, bot grades, chat, breaks, and card controls." },
-    { key: "practice", group: "app",   file: "tut-practice", len: "1:00", title: "Practice: B-Lob",
-      desc: "Let Strategy pick a plan, then build the Bird and Lobster combo." },
+    { key: "game",     group: "app",   file: "tut-game",     len: "1:45", title: "Playing a game",
+      desc: "Start a game, play an Ocean and pay for it, place a free lobster, and open Strategy." },
+    { key: "online",   group: "app",   file: "tut-online",   len: "1:07", title: "Online play and controls",
+      desc: "Private rooms, bot ranks, chat commands, Surf's Up, and moving cards in your hand." },
+    { key: "practice", group: "app",   file: "tut-practice", len: "2:17", title: "Practice: B-Lob",
+      desc: "Choose B-Lob in Strategy, then stack lobsters on a reef and top them with a gull." },
   ];
   const GROUPS = [
     { id: "start", title: "Start here" },
@@ -79,7 +79,13 @@
   }
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const src = (v, ext) => `/video/${v.file}.${ext}`;
+  // Every video, poster and caption URL carries the build stamp this file was
+  // loaded with (preview.html's ?v=). /video answers with a day of max-age,
+  // so a new cut under the same name would play the old one, captions and all,
+  // to anyone who watched it in the last day. Read once, while this file runs:
+  // document.currentScript is only set then.
+  const REV = (() => { try { return new URL(document.currentScript.src, location.href).searchParams.get("v") || ""; } catch (_) { return ""; } })();
+  const src = (v, ext) => `/video/${v.file}.${ext}` + (REV ? `?v=${encodeURIComponent(REV)}` : "");
   const PLAY_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
   const CHECK_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -195,7 +201,7 @@
       return `<div class="tut3-group"><div class="tut3-group-hd">${esc(g.title)}</div><div class="tut3-grid">${items}</div></div>`;
     }).join("");
     c.innerHTML = `<div class="tut3-card">
-      <div class="tut3-hd"><h2>How to Play</h2><p>Short videos, about a minute each. Nothing to click through.</p></div>
+      <div class="tut3-hd"><h2>How to Play</h2><p>Short videos, a couple of minutes each. Nothing to click through.</p></div>
       ${groups}
       <div class="tut3-foot">
         ${rewardLine()}

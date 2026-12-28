@@ -1,25 +1,40 @@
 WEBVTT
 
-00:00:00.152 --> 00:00:07.277
-Create Game lets you choose a public or a private room. Public rooms show up in Open Currents for anyone to join.
+00:00:00.162 --> 00:00:04.749
+To play with friends, press Create Game, then open the room type and choose Private.
 
-00:00:07.907 --> 00:00:13.731
-A private room needs a join code. Type one in, and friends enter it in Join Game to find you.
+00:00:05.213 --> 00:00:09.949
+Give it a join code. Your friends type the same code into Join Game to find you.
 
-00:00:14.384 --> 00:00:19.141
-In the waiting room, you set every bot's grade, from F minus up to S plus.
+00:00:14.367 --> 00:00:18.036
+In the waiting room, click a bot's rank to change how well it plays.
 
-00:00:19.539 --> 00:00:24.318
-Messages opens the table chat. Type a slash for the two votes, kick and skip.
+00:00:18.493 --> 00:00:19.837
+This is the worst bot.
 
-00:00:25.273 --> 00:00:31.374
-Need a break? Surf's Up marks you away. The game waits, and nobody can vote you AFK for ten minutes.
+00:00:20.259 --> 00:00:21.944
+And these are the hardest bots.
 
-00:00:32.296 --> 00:00:40.339
-If a player vanishes on their turn, report them in chat, like P2 AFK. They get twenty seconds to move, or their turn passes.
+00:00:22.376 --> 00:00:26.984
+Once the game starts, open the chat and type a slash. You'll get a list of commands.
 
-00:00:41.280 --> 00:00:45.291
-Click any card to enlarge it, and use the arrows to step through your hand.
+00:00:27.464 --> 00:00:30.152
+Pick skip or kick, then click the player you want.
 
-00:00:50.497 --> 00:00:54.742
-To reorder your hand, drag one card onto another, and they swap places.
+00:00:30.730 --> 00:00:35.658
+At least half of the other players have to vote to skip someone's turn. Bots don't get a vote.
+
+00:00:36.130 --> 00:00:43.789
+Then that player has twenty seconds to touch the screen or move their mouse. If they don't, they draw two cards, and their turn is skipped.
+
+00:00:44.239 --> 00:00:49.210
+Kick works the same way, but it only goes through if every other player votes to kick them.
+
+00:00:50.089 --> 00:00:55.678
+Need a break? Press Surf's Up. The game waits for you, and nobody can vote to skip you for ten minutes.
+
+00:00:56.753 --> 00:01:00.742
+Click any card to make it bigger, and use the arrows to surf through your hand.
+
+00:01:01.297 --> 00:01:05.862
+To reorder your hand, drag a card onto another one, and it moves into that spot.

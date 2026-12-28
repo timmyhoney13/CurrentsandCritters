@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-27.4";
+  const APP_BUILD   = "2026-12-28.1";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -37373,8 +37373,8 @@
         + '</div>'
 
         + '<div class="htp-cta">'
-        +   '<div class="htp-cta-txt"><b>That is the whole game.</b> The tutorials are short videos, about a minute '
-        +     'each, of the rules and of the real game being played. Nothing to click through.</div>'
+        +   '<div class="htp-cta-txt"><b>That is the whole game.</b> The tutorials are short videos, a couple of '
+        +     'minutes each, of the rules and of the real game being played. Nothing to click through.</div>'
         +   '<button type="button" class="htp-btn htp-btn-primary" data-htp-go="tutorial">▶ Watch the tutorials</button>'
         + '</div>';
     }

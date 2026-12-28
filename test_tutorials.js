@@ -2,8 +2,8 @@
 /* Tutorials: short videos, nothing to click through.
  *
  * The tutorials were click-through tours (a popup per step, and a rigged game
- * the player had to drive to reach the next one). They are videos now, each
- * about a minute, and Competitive 1v1 is no longer one of them. This file
+ * the player had to drive to reach the next one). They are videos now, a
+ * minute or two each, and Competitive 1v1 is no longer one of them. This file
  * holds that in place.
  *
  *   • SOURCE: js/tutorials.js lists the videos and nothing else; every file it
@@ -88,7 +88,10 @@ check("a video quiets the lobby's theme song, through the app's own hook",
 console.log("\nevery file is there, and short");
 const ROUTE = /re\.fullmatch\(r"\/video\/\(\[a-z0-9_-\]\+\\\.\(\?:mp4\|jpg\|vtt\)\)"/.test(SERVER);
 check("the server's /video route is the one this test assumes", ROUTE);
-const MAX = 75;
+// Short, but long enough to show what was asked for: the 2026-12-28 pass
+// added friend codes, clans and the Level Pass to the menu, a Strategy
+// walk-through to the game, and the whole B-Lob plan (2:17) to practice.
+const MAX = 150;
 for (const v of VIDEOS) {
   const base = path.join(CLIENT, "video", v.file);
   const ok = ["mp4", "jpg", "vtt"].every(x => fs.existsSync(`${base}.${x}`));
@@ -254,7 +257,8 @@ async function drive(w, h, label) {
     const info = JSON.parse(await cdp.eval(`JSON.stringify((function(){ var v = document.getElementById("tut3-video"); var r = v.getBoundingClientRect();
       return { src: v.currentSrc, dur: v.duration, w: r.width, h: r.height, tracks: v.textTracks.length, mode: v.textTracks[0] && v.textTracks[0].mode,
                title: document.querySelector(".tut3-player-hd h3").textContent, next: (document.getElementById("tut3-next") || {}).textContent || "" }; })())`));
-    check(`${label}: it is the file the list names`, info.src.endsWith(`/video/${VIDEOS[0].file}.mp4`), info.src);
+    // The build stamp rides along (?v=), so a new cut is never yesterday's from the cache.
+    check(`${label}: it is the file the list names, at this build`, new RegExp(`/video/${VIDEOS[0].file}\\.mp4\\?v=[0-9.-]+$`).test(info.src), info.src);
     check(`${label}: 16:9 and big enough to read`, Math.abs(info.w / info.h - 16 / 9) < 0.03 && info.w >= Math.min(w - 60, 600), `${info.w}x${info.h}`);
     check(`${label}: captions are there, and off until switched on`, info.tracks === 1 && info.mode !== "showing");
     check(`${label}: it offers the next video`, info.next.includes(VIDEOS[1].title));
@@ -268,7 +272,7 @@ async function drive(w, h, label) {
 
     // Next, then back to the list.
     await cdp.eval(`document.getElementById("tut3-next").click()`);
-    const second = await waitFor(() => cdp.eval(`(function(){ var v = document.getElementById("tut3-video"); return v && v.currentSrc.endsWith("/video/${VIDEOS[1].file}.mp4"); })()`), 8000);
+    const second = await waitFor(() => cdp.eval(`(function(){ var v = document.getElementById("tut3-video"); return v && /\\/video\\/${VIDEOS[1].file}\\.mp4\\?v=[0-9.-]+$/.test(v.currentSrc); })()`), 8000);
     check(`${label}: Next plays the next video`, !!second);
     await cdp.eval(`document.getElementById("tut3-all").click()`);
     const back = JSON.parse(await cdp.eval(`JSON.stringify({ video: !!document.getElementById("tut3-video"), ticked: !!document.querySelector('#tut3-chooser .tut3-vid[data-key="${VIDEOS[0].key}"] .tut3-vid-done'), count: (document.querySelector(".tut3-reward") || {}).textContent || "" })`));
