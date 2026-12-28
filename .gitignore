@@ -1133,3 +1133,15 @@ multiplayer/client/_consent_*.html
 # its symbol art shows, and the longest of them ("Invertebrates") still fits a
 # card tile at every width the panel opens at. Test-only, no Dockerfile COPY.
 !test_strategy_families.js
+
+# Undo asks in the game's own popup, never the browser's grey box, and the
+# Pool is back the moment a turn is taken back: a card picked up in the thumb
+# dock used to keep the Pool hidden for the rest of the game. Every engine,
+# touch and mouse. Test-only, no Dockerfile COPY.
+!test_undo_turn.js
+
+# Phones upright: Player Home's tabs are one row of pills and every page opens
+# under them, Generate Current is drawn whole, and the turn-sideways screen is
+# for a match only, never a menu after one. Every engine. Test-only, no
+# Dockerfile COPY.
+!test_menus_upright.js

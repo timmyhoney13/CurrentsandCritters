@@ -321,10 +321,20 @@
       document.body.appendChild(gateEl);
       return gateEl;
     }
+    // The match layout is for a table that is on screen. The app says when it
+    // enters and leaves the table, but a word it never sends (a lost room) or
+    // a late redraw after Leave must not keep a phone laid out for a match:
+    // held upright on Player Home, that is the turn-sideways screen over the
+    // menus (2026-12-27). Only the inline style hides #pv-game, so reading it
+    // costs nothing; a page without the table goes by what the app says.
+    function tableUp() {
+      var g = document.getElementById("pv-game");
+      return !g || g.style.display !== "none";
+    }
     // Which table this screen gets right now. Cheap and idempotent: the app
     // calls ccGameViewport(true) on every state tick.
     function applyLayoutRule() {
-      var mobile = inGame && !!window.CC_IS_MOBILE;
+      var mobile = inGame && !!window.CC_IS_MOBILE && tableUp();
       _lastUp = upright();
       var up = mobile && _lastUp;
       var gate = up && handheld();
@@ -344,7 +354,7 @@
           try { if (typeof window.ccOnThumbDockChange === "function") window.ccOnThumbDockChange(td); } catch (e) {}
         }
       }
-      return { gate: gate, td: td };
+      return { gate: gate, td: td, mobile: mobile };
     }
     function setThumb() {
       metaIsGame = false;   // device-width: clientWidth still reads true here
@@ -355,7 +365,7 @@
     // lock at all, which is what the gate is for. Both calls are best effort.
     function lockLandscape() {
       try {
-        if (!inGame || !window.CC_IS_MOBILE || !handheld() || !document.fullscreenElement) return;
+        if (!inGame || !tableUp() || !window.CC_IS_MOBILE || !handheld() || !document.fullscreenElement) return;
         if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {});
       } catch (e) {}
     }
@@ -370,7 +380,7 @@
       if (r.td) setThumb();
       // Upright on a phone or a tablet, the table is behind the gate, so the
       // page keeps the NORMAL viewport and the gate is drawn at its own size.
-      else if (inGame && window.CC_IS_MOBILE && !r.gate) setGame();
+      else if (r.mobile && !r.gate) setGame();
       else setNormal();
     }
     // Called with true when the in-game screen appears, false when it leaves.

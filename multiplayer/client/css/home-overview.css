@@ -1027,3 +1027,267 @@ body.ph-expanded #auth-stats-lobby #ph-panel-competitive .ph-comp-more-note {
   #auth-stats-lobby .ph-cs-reward-bar   { grid-column: 2; grid-row: 2; }
   #auth-stats-lobby .ph-cs-reward-sub   { grid-column: 1 / -1; grid-row: 3; }
 }
+
+/* ── UPRIGHT: a phone or a tablet held the tall way ────────────────────
+   Under 1100px the side menu used to stack on top of the page as a card of
+   its own: the name, twelve tabs and the Daily Streak, 700px of an 800px
+   Android. The four game cards began below it, and tapping a tab changed
+   nothing you could see, because the page it opened started 1,739px down
+   (measured 2026-12-27, "make the menu and all the menus look good in
+   vertical").
+
+   So the card comes apart. Its pieces join the page's own column
+   (display: contents) and each takes its place in it:
+     the name          the top of a slim card, scrolls away with the page
+     the Daily Streak  the rest of that card, on two short lines
+     the tabs          one row of pills, pinned to the top of the screen
+     the page          everything else, as before
+   A tapped tab brings its page up under the pills (js/preview-app.js, "a tab
+   you tap is a tab you see"), and that page is part of the screen's own
+   scroll, not a box with a second scroll inside it: on glass that is a page
+   that will not move under your thumb. Messages keeps its box, because a
+   conversation needs a height to sit its reply line at the foot of. */
+@media (max-width: 1099px) {
+  /* The page places a tapped tab itself. The browser's scroll anchoring
+     would hold whatever sits below the tab still while the tab fills in, and
+     push the page down by everything it drew: Achievements landed 5,122px
+     past its top, the Critter Pass 1,170px (measured 2026-12-27). */
+  #auth-stats-lobby { overflow-anchor: none; }
+  #auth-stats-lobby > .ph-sidebar,
+  #auth-stats-lobby > .ph-sidebar > .ph-sidebar-nav-card { display: contents; }
+  #auth-stats-lobby .ph-sidebar-pin { display: none; }
+  #auth-stats-lobby > .ph-wrap { order: 4; }
+
+  /* the name and the streak: one card in two halves */
+  #auth-stats-lobby .ph-sidebar-logo,
+  #auth-stats-lobby .ph-sidebar-streak {
+    align-self: stretch;
+    box-sizing: border-box;
+    width: auto;
+    margin-left: 12px;
+    margin-right: 12px;
+    background: rgba(248,253,255,.94);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(140,200,235,.5);
+  }
+  #auth-stats-lobby .ph-sidebar-logo {
+    order: 1;
+    margin-top: 12px;
+    margin-bottom: 0;
+    padding: 12px 14px 4px;
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    font-size: clamp(1.12rem, 5.2vw, 1.42rem);
+  }
+  #auth-stats-lobby .ph-sidebar-streak {
+    order: 2;
+    margin-top: 0;
+    margin-bottom: 10px;
+    padding: 6px 12px 12px 14px;
+    border-top: 0;
+    border-radius: 0 0 22px 22px;
+    box-shadow: 0 14px 22px -12px rgba(0,60,120,.22);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main week more"
+      "xp   xp   xp"
+      "save save save";
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 9px;
+  }
+  #auth-stats-lobby .ph-ss-header,
+  #auth-stats-lobby .ph-ss-sub { display: none; }
+  #auth-stats-lobby .ph-ss-main {
+    grid-area: main;
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    justify-items: start;
+    column-gap: 9px;
+    margin: 0;
+  }
+  #auth-stats-lobby .ph-ss-icon { grid-row: 1 / 3; margin: 0; }
+  #auth-stats-lobby .ph-ss-star-img { width: 38px; height: 38px; }
+  #auth-stats-lobby .ph-ss-days {
+    font-size: 1.36rem;
+    align-self: end;
+    white-space: nowrap;
+  }
+  #auth-stats-lobby .ph-ss-label {
+    font-size: .72rem;
+    margin-top: 1px;
+    align-self: start;
+    white-space: nowrap;
+  }
+  #auth-stats-lobby .ph-ss-week {
+    grid-area: week;
+    width: 100%;
+    max-width: 210px;
+    justify-self: end;
+    margin: 0;
+    padding: 0;
+    gap: 2px;
+  }
+  #auth-stats-lobby .ph-ss-day-col { gap: 3px; }
+  #auth-stats-lobby .ph-ss-dot { max-width: 17px; }
+  /* "View streak details" is the chevron at the end of the line. Its words
+     stay in it, so it is still read out by name; they are only not drawn. */
+  #auth-stats-lobby .ph-ss-btn {
+    grid-area: more;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(255,255,255,.8);
+  }
+  #auth-stats-lobby .ph-ss-btn::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    margin-left: -3px;
+    border-right: 2.5px solid #2272b6;
+    border-bottom: 2.5px solid #2272b6;
+    transform: rotate(-45deg);
+  }
+  #auth-stats-lobby .ph-ss-xp {
+    grid-area: xp;
+    margin: 0;
+    padding: 7px 12px;
+    flex-direction: row;
+    gap: 12px;
+  }
+  #auth-stats-lobby .ph-ss-xp-row { flex: 1 1 0; min-width: 0; }
+  #auth-stats-lobby .ph-ss-xp-lbl { font-size: .7rem; }
+  #auth-stats-lobby .ph-ss-xp-val { font-size: .98rem; }
+  #auth-stats-lobby .ph-ss-rescue { grid-area: save; margin: 0; }
+
+  /* the tabs: one row of pills, pinned to the top of the screen */
+  #auth-stats-lobby .ph-sidebar-nav {
+    order: 3;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    align-self: stretch;
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    background: rgba(240,250,255,.9);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(14px) saturate(1.1);
+    border-top: 1px solid rgba(140,200,235,.45);
+    border-bottom: 1px solid rgba(140,200,235,.6);
+    box-shadow: 0 6px 16px rgba(0,60,120,.08);
+  }
+  #auth-stats-lobby .ph-sidebar-nav::-webkit-scrollbar { display: none; }
+  #auth-stats-lobby .ph-snav-item {
+    flex: 0 0 auto;
+    width: auto;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 15px 0 12px;
+    border-radius: 999px;
+    font-size: .92rem;
+    font-weight: 800;
+    white-space: nowrap;
+    color: #2b5580;
+    background: rgba(255,255,255,.84);
+    border: 1px solid rgba(140,200,235,.62);
+    box-shadow: 0 1px 3px rgba(20,80,150,.06);
+  }
+  #auth-stats-lobby .ph-snav-item svg { width: 17px; height: 17px; }
+  #auth-stats-lobby .ph-snav-item.active {
+    color: #fff;
+    background: linear-gradient(180deg, #1f6fc4 0%, #1558b0 100%);
+    border-color: #1558b0;
+    box-shadow: 0 3px 10px rgba(21,88,176,.28);
+  }
+  #auth-stats-lobby .ph-snav-item.active svg { opacity: 1; }
+  #auth-stats-lobby .ph-snav-badge { margin-left: 2px; }
+
+  /* the page: part of the screen's scroll, straight under the games */
+  #auth-stats-lobby .ph-wrap > .ph-panel      { order: 3; }
+  #auth-stats-lobby .ph-wrap > .ph-home-bands { order: 4; }
+  #auth-stats-lobby .ph-panel.ph-boxed:not(#ph-panel-messages) {
+    height: auto;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  #auth-stats-lobby .ph-panel.ph-boxed:not(#ph-panel-messages) > .ph-box-expand { display: none; }
+  /* A guest's Messages is a note, not a conversation: no box to leave empty.
+     (Signing in mounts the conversation beside the note, so a mounted one
+     always gets its box back.) */
+  #auth-stats-lobby #ph-panel-messages.ph-boxed:has(.ph-msg-guest):not(:has(#cc-msg-drawer)) {
+    height: auto;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  #auth-stats-lobby #ph-panel-messages.ph-boxed:has(.ph-msg-guest):not(:has(#cc-msg-drawer)) > .ph-box-expand { display: none; }
+  /* Out of its box, the Friends card is as tall as what it holds. Its list
+     was the part that gave up height to a box of a fixed size (flex: 1 on a
+     zero basis); with no box it gave up all of it, and "No friends added
+     yet" went with it. It keeps its own cap and fade from the phone rules. */
+  #auth-stats-lobby #ph-panel-friends .ph-friends-home .ph-scard > #ph-friends-list { flex: 0 1 auto; }
+  /* A conversation opened in the card still needs a height to sit its reply
+     line at the foot of: the one the box gave it. */
+  #auth-stats-lobby #ph-panel-friends .ph-friends-home > .ph-scard.is-messaging {
+    height: clamp(380px, 70vh, 640px);
+  }
+}
+@media (max-width: 560px) {
+  /* Every tab wears the same header, so the avatar fits its 54px column on
+     all of them. Only Stats had been given the small one: on Friends, the
+     page the home screen opens on, it was 92px wide in a 54px column, hung
+     off the card's left edge and sat on the first letter of "Level". */
+  #auth-stats-lobby .ph-profile-card > .ph-avatar {
+    width: 54px;
+    height: 54px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  /* The Competitive plate is a card of its own; the box around it held an
+     82px minimum from when it held two, and showed as a white strip under it. */
+  #auth-stats-lobby .ph-profile-card > .ph-pranks {
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+}
+/* A tablet has the width for the whole streak on one line. */
+@media (min-width: 700px) and (max-width: 1099px) {
+  #auth-stats-lobby .ph-sidebar-streak {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "main xp week more"
+      "save save save save";
+    column-gap: 18px;
+  }
+  #auth-stats-lobby .ph-ss-xp { justify-self: center; width: 100%; max-width: 380px; }
+  /* An auto column is as narrow as its content will go, and the dots are
+     sized off the column: they shrank to 8px. The week keeps its width. */
+  #auth-stats-lobby .ph-ss-week { width: 196px; max-width: none; }
+}
+/* A mouse on a narrow window has no swipe: it gets a thin bar to drag. */
+@media (max-width: 1099px) and (hover: hover) and (pointer: fine) {
+  #auth-stats-lobby .ph-sidebar-nav { scrollbar-width: thin; }
+  #auth-stats-lobby .ph-sidebar-nav::-webkit-scrollbar { display: block; height: 6px; }
+  #auth-stats-lobby .ph-sidebar-nav::-webkit-scrollbar-thumb { background: rgba(21,88,176,.28); border-radius: 3px; }
+}

@@ -1,4 +1,4 @@
-const APP_CACHE = "fish-multiplayer-v230";
+const APP_CACHE = "fish-multiplayer-v231";
 const CORE_ASSETS = ["/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

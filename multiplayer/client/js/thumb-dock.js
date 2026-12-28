@@ -55,6 +55,14 @@
   var mov = null;      // the animal picked up to move: {faceUid, oceanUid, name}
   var staged = null;   // a free play or a move, waiting for the big button
   var starOff = false; // "skip the ★ this time", from the star box
+  // The turn a pick was made in: round and seat, as the server numbers them.
+  // A pick belongs to that turn only. Undo Turn takes the game back to the
+  // start of the player's last turn, which is the player's turn again with
+  // the same card still in hand and still playable, so nothing else here
+  // would drop it: the card panel stayed where the Pool and the Deck go, and
+  // with the Deck hidden there was no way on to the next turn (2026-12-27:
+  // "the pool disappeared for the entire game").
+  var pickTurn = "";
   var ui = null;       // the elements this file adds, built once
 
   // ── What the server allows ────────────────────────────────────────
@@ -729,6 +737,12 @@
     // A pick that the server no longer allows (the turn moved on, the card
     // left the hand) is dropped rather than left glowing.
     if (!b.myTurn()) { sel = null; mov = null; staged = null; }
+    var lw0 = b.lw() || {}, turnNow = String(lw0.round_count) + ":" + String(lw0.turn_index);
+    if (sel || mov || staged) {
+      if (!pickTurn) pickTurn = turnNow;
+      else if (pickTurn !== turnNow) { sel = null; mov = null; staged = null; starOff = false; b.clearPreview(); }
+    }
+    if (!(sel || mov || staged)) pickTurn = "";
     if (sel && !playsOfEntry(sel.entryUid).length && !b.paying()) sel = null;
     if (mov && !targets().length) mov = null;
     if (staged && !acts().some(function (a) { return sameAct(a, staged); })) staged = null;

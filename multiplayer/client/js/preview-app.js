@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-27.3";
+  const APP_BUILD   = "2026-12-27.4";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -1486,6 +1486,11 @@
   // Returns true if applied, false if dropped as stale/out-of-order.
   function applyServerPayload(d) {
     if (!d || d.ok === false) return false;
+    // The room was left (Leave, Main Menu, a lost room) while a poll or a
+    // stream message from it was still on its way. Drawing it would switch the
+    // table's layout back on over Player Home, which on a phone held upright
+    // is the turn-sideways screen over the menus (2026-12-27).
+    if (!roomId) return false;
     // Which beat the room is on. Ahead of the stale-version drop below: an
     // out-of-order payload still carries the same room-wide music epoch.
     try { noteMusicEpoch(d); } catch {}
@@ -1668,6 +1673,11 @@
     setTimeout(() => {
       _roomLostShown = false;
       roomId = null;
+      // Off the table the same way Leave and Main Menu go, or a phone stays
+      // laid out for a match it is no longer in.
+      try { window._igcpSetVisible?.(false); } catch {}
+      try { window._bsSetVisible?.(false); } catch {}
+      try { _turnClockApply(null); } catch (e) {}
       document.getElementById("pv-game").style.display = "none";
       if (typeof window.__fishShowStatsLobby === "function") {
         window.__fishShowStatsLobby();
@@ -7205,6 +7215,13 @@
     document.getElementById("draw-warn-modal")?.classList.remove("open");
     updatePaymentModeUI();
     updatePaymentBadge();
+    // The thumb dock keeps its own pick (the card picked up, the animal being
+    // moved, a play waiting for the big button), and while it holds one its
+    // card panel stands where the Pool and the Deck go. An undo puts the turn
+    // back with that card still in hand, so the pick has to go here too, or
+    // the Pool stays hidden behind it ("the pool disappeared for the entire
+    // game", 2026-12-27).
+    try { if (window.__ccThumb && window.__ccThumb.clear) window.__ccThumb.clear(); } catch (_) {}
     // Repaint hand + board from the last server snapshot so nothing stale lingers.
     _handRenderKey = "";
     if (latestPayload) renderPayload(latestPayload);
@@ -8165,7 +8182,12 @@
       submitAction(live);
     },
     // Everything again from the last state, for a switch between tables.
+    // Only while a room is open: leaving a match sideways turns the dock off,
+    // and redrawing the game just left, from here, switched the table's layout
+    // back on over Player Home. Held upright, that was the turn-sideways
+    // screen over every menu for the rest of the visit (2026-12-27).
     rerender: () => {
+      if (!roomId) return;
       _handRenderKey = ""; _myBoardRenderKey = ""; _seatsRenderKey = "";
       try { if (latestPayload) renderPayload(latestPayload); } catch (_) {}
       try { fitGameColumn(true); } catch (_) {}
@@ -15987,6 +16009,92 @@
     if (latestPayload) renderPayload(latestPayload);
   });
 
+  // ── Undo Turn, asked in the game's own voice ──────────────────────
+  // Not the browser's confirm(): that is a grey system box that stops the
+  // whole game to ask, in a warning's words ("revert"), and it read as
+  // something gone wrong (2026-12-27: "make the undo turn less ominous ...
+  // feels more like the game, not like you got a pop up during the game").
+  // This is a small shell-cream card that rises out of the Undo button, over
+  // a table that stays bright, with a critter from the game and the answer in
+  // plain words. Keep playing, a tap anywhere else, or Escape: nothing is
+  // undone. The card points at the button it came from: above it on the
+  // computer table's bar, beside it on the thumb dock's rail.
+  let _undoAsk = null;   // { done(yes), openedAt } while the card is up
+  function _placeUndoPop() {
+    const pop = document.getElementById("undo-pop");
+    const card = document.getElementById("undo-pop-card");
+    const btn = document.getElementById("pv-undo-btn");
+    if (!pop || !card) return;
+    const vw = window.innerWidth || 800, vh = window.innerHeight || 600, m = 10;
+    const r = btn ? btn.getBoundingClientRect() : null;
+    const cw = card.offsetWidth, ch = card.offsetHeight;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    pop.classList.remove("at-top", "at-left", "at-center");
+    let x, y, side;
+    if (!r || !r.width || !r.height) {
+      side = "at-center"; x = (vw - cw) / 2; y = (vh - ch) / 2;
+    } else if (document.documentElement.classList.contains("cc-td") || r.top < ch + 30) {
+      side = "at-left"; x = r.left - cw - 14; y = r.top + r.height / 2 - ch / 2;
+    } else {
+      side = "at-top"; x = r.left + r.width / 2 - cw / 2; y = r.top - ch - 14;
+    }
+    x = clamp(x, m, Math.max(m, vw - cw - m));
+    y = clamp(y, m, Math.max(m, vh - ch - m));
+    pop.classList.add(side);
+    card.style.left = Math.round(x) + "px";
+    card.style.top = Math.round(y) + "px";
+    // The tail stays on the button even when the card is held on screen.
+    if (r && side === "at-left") card.style.setProperty("--undo-tail", Math.round(clamp(r.top + r.height / 2 - y, 22, ch - 22)) + "px");
+    else if (r && side === "at-top") card.style.setProperty("--undo-tail", Math.round(clamp(r.left + r.width / 2 - x, 22, cw - 22)) + "px");
+  }
+  function _askUndo(title, msg, goLabel) {
+    const pop = document.getElementById("undo-pop");
+    if (!pop) return Promise.resolve(window.confirm(title + "\n\n" + msg));
+    if (_undoAsk) _undoAsk.done(false);
+    document.getElementById("undo-pop-title").textContent = title;
+    document.getElementById("undo-pop-msg").textContent = msg;
+    document.getElementById("undo-pop-go").textContent = goLabel;
+    pop.hidden = false;
+    pop.classList.add("open");
+    _placeUndoPop();
+    return new Promise((resolve) => {
+      const ask = {
+        openedAt: Date.now(),
+        done: (yes) => {
+          if (_undoAsk !== ask) return;
+          _undoAsk = null;
+          pop.classList.remove("open");
+          pop.hidden = true;
+          resolve(Boolean(yes));
+        },
+      };
+      _undoAsk = ask;
+      try { document.getElementById("undo-pop-go").focus({ preventScroll: true }); } catch (_) {}
+    });
+  }
+  (function _initUndoPop() {
+    const pop = document.getElementById("undo-pop");
+    if (!pop) return;
+    document.getElementById("undo-pop-keep").addEventListener("click", (e) => { e.stopPropagation(); if (_undoAsk) _undoAsk.done(false); });
+    document.getElementById("undo-pop-go").addEventListener("click", (e) => { e.stopPropagation(); if (_undoAsk) _undoAsk.done(true); });
+    // A tap off the card is "never mind". Not in its first 400ms: the second
+    // half of a double tap on Undo lands where the card is not.
+    pop.addEventListener("click", (e) => {
+      if (e.target !== pop || !_undoAsk) return;
+      if (Date.now() - _undoAsk.openedAt < 400) return;
+      _undoAsk.done(false);
+    });
+    // The popup sits over everything, so its Escape is heard first (window,
+    // capture) and goes no further: one press puts away the top thing only,
+    // never a menu left open underneath it as well.
+    window.addEventListener("keydown", (e) => {
+      if (!_undoAsk || e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+      _undoAsk.done(false);
+    }, true);
+    window.addEventListener("resize", () => { if (_undoAsk) _placeUndoPop(); });
+  })();
+
   document.getElementById("pv-undo-btn").addEventListener("click", async () => {
     const undoInfo = (latestPayload && latestPayload.undo) || {};
     // Whether this press restarts the turn in progress or takes back the last
@@ -16000,12 +16108,12 @@
     // moved on to the hand I play next), so name the hand being rewound.
     const otherHand = (compMode && undoInfo.eligible_seat != null && undoInfo.eligible_seat !== mySeatIdx)
       ? compGetHandName(undoInfo.eligible_seat) : "";
-    const msg = isMidTurn
-      ? "Restart your turn? Everything you have played and paid for this turn goes back exactly where it came from, and you start the turn over."
+    const ask = isMidTurn
+      ? ["Start this turn over?", "Every card you played or paid for this turn goes back where it came from.", "Start over"]
       : otherHand
-        ? `Undo ${otherHand}'s last turn? The game will revert to before that hand played.`
-        : "Undo your last turn? The game will revert to before you played. (Bot turns are fine, this only locks once another human plays after you.)";
-    if (!confirm(msg)) return;
+        ? [`Take back ${otherHand}'s turn?`, "Every card goes back where it came from, and that hand plays its turn again.", "Take it back"]
+        : ["Take back your turn?", "Every card goes back where it came from, and you play your turn again.", "Take it back"];
+    if (!(await _askUndo(ask[0], ask[1], ask[2]))) return;
     // Undo is a true back button: immediately cancel any in-progress action and
     // wipe ALL local staging state BEFORE the server round-trip. This guarantees
     // that whatever the server does, the next play starts clean, no leftover
@@ -16026,12 +16134,12 @@
         undoOk = true;
         // True revert: each undone card goes back exactly where it came from
         // (the face-up pool or the deck), never duplicated, never left in hand.
-        showToast(isMidTurn ? "Turn restarted, every card you played and paid is back." : "Turn undone, your cards are back.", "ok");
+        showToast(isMidTurn ? "Turn started over. Every card is back where it was." : "Turn taken back. Every card is back where it was.", "ok");
       } else {
-        showToast((r && r.error) || "Undo no longer available.", "err");
+        showToast((r && r.error) || "That turn can't be taken back anymore.", "err");
       }
     } catch (e) {
-      showToast("Undo request failed, check connection.", "err");
+      showToast("Couldn't reach the table. Try Undo again.", "err");
     }
     // Resync from the server afterward. The restore runs asynchronously on the
     // engine thread AFTER this POST returns, so a single immediate fetch can race
@@ -29135,6 +29243,13 @@
     let _aoEscapeCreate = null;
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      // The chooser keeps its last pane after the screen is put away, so the
+      // step's own display is not enough: a guest's chooser still says
+      // "guest" all game long, and this caught the first Escape of the
+      // session behind the table (the Undo popup's, 2026-12-27). It only
+      // answers while the sign-in screen is the thing on screen.
+      const scr = $a("auth-screen");
+      if (!scr || scr.classList.contains("hidden")) return;
       const step = $a("auth-step-choose");
       if (!step || step.style.display === "none") return;
       const back = AO_ESCAPES_TO[_aoPane];
@@ -34749,9 +34864,63 @@
         });
       })();
 
+      // ── A tab you tap is a tab you see ──────────────────────────────
+      // Under 1100px wide the menu is a row of pills pinned to the top of the
+      // screen (css/home-overview.css, "UPRIGHT"), and the page a tab opens
+      // sits under the profile and the four game cards: on an 800px phone it
+      // began 1,739px down, so a tap lit a pill and changed nothing else you
+      // could see. The page now comes up to meet the tap and stops just under
+      // the pills, every time, so a tab always opens the same way whatever
+      // was on screen before it; and the pill slides toward the middle of its
+      // row so the tabs either side of it show.
+      //
+      // Most pages fill in a moment after the tap (Competitive asks the
+      // server, the passes build their rails), and until they do the page can
+      // be too short to bring the tab all the way up: Competitive stopped
+      // 116px short. So for a few seconds the tab is brought up again each
+      // time its page grows, until the player touches the screen, and a
+      // trip longer than a screen is made at once rather than swept through.
+      const _phNarrow = window.matchMedia ? window.matchMedia("(max-width: 1099px)") : null;
+      let _phAlignStop = null;
+      function _phTabIntoView(btn) {
+        if (_phAlignStop) _phAlignStop();
+        if (!_phNarrow || !_phNarrow.matches || !statsLobby || !btn) return;
+        const nav = btn.parentElement;
+        const calm = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        if (nav && nav.scrollWidth > nav.clientWidth + 1) {
+          const left = Math.max(0, btn.offsetLeft - (nav.clientWidth - btn.offsetWidth) / 2);
+          try { nav.scrollTo({ left, behavior: calm ? "auto" : "smooth" }); } catch (_) { nav.scrollLeft = left; }
+        }
+        const panel = document.getElementById("ph-panel-" + (window.__ccPhTab || btn.dataset.tab));
+        if (!panel || panel.style.display === "none") return;
+        const align = () => {
+          if (panel.style.display === "none" || !_phNarrow.matches) return;
+          const at = panel.getBoundingClientRect().top - statsLobby.getBoundingClientRect().top;
+          const under = (nav ? nav.offsetHeight : 0) + 10;
+          if (Math.abs(at - under) <= 4) return;
+          const top = Math.max(0, statsLobby.scrollTop + at - under);
+          const how = calm || Math.abs(at - under) > statsLobby.clientHeight ? "auto" : "smooth";
+          try { statsLobby.scrollTo({ top, behavior: how }); } catch (_) { statsLobby.scrollTop = top; }
+        };
+        align();
+        const HANDS = ["touchstart", "pointerdown", "wheel", "keydown"];
+        let ro = null, timer = 0;
+        const stop = () => {
+          if (ro) ro.disconnect();
+          ro = null; clearTimeout(timer);
+          HANDS.forEach(ev => statsLobby.removeEventListener(ev, stop, true));
+          if (_phAlignStop === stop) _phAlignStop = null;
+        };
+        _phAlignStop = stop;
+        HANDS.forEach(ev => statsLobby.addEventListener(ev, stop, { capture: true, passive: true }));
+        // The page, and the column it sits in: what grows under it counts too.
+        if (window.ResizeObserver) { ro = new ResizeObserver(align); ro.observe(panel); if (panel.parentElement) ro.observe(panel.parentElement); }
+        timer = setTimeout(stop, 4000);
+      }
+
       // Sidebar nav, mirror horizontal tab switching + keep active state in sync
       const snavItems = document.querySelectorAll(".ph-snav-item[data-tab]");
-      snavItems.forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+      snavItems.forEach(btn => btn.addEventListener("click", () => { switchTab(btn.dataset.tab); _phTabIntoView(btn); }));
       // Extend switchTab to also update sidebar active state
       const _origSwitchTab = switchTab;
       switchTab = function(name) {

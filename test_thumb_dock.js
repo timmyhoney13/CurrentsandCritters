@@ -62,7 +62,7 @@ const scopeBad = (() => {
 check("every dock rule is scoped to the dock", scopeBad === "", scopeBad);
 check("the sizes live on <html>, where Messages and the toasts can see them",
   /^html\.cc-td \{[^}]*--td-Y0:/m.test(CSS) && /\(k\.indexOf\("--td-"\) === 0 \? root : g\)\.style\.setProperty/.test(DOCK));
-check("the dock is only a match, only touch, only sideways", /var td = mobile && !up;/.test(DEV) && /var mobile = inGame && !!window\.CC_IS_MOBILE;/.test(DEV));
+check("the dock is only a match, only touch, only sideways", /var td = mobile && !up;/.test(DEV) && /var mobile = inGame && !!window\.CC_IS_MOBILE && tableUp\(\);/.test(DEV));
 check("the four dialogs above #pv-game > * float again",
   /#pv-game > #move-confirm-modal, #pv-game > #end-turn-modal \{ position: fixed;/.test(CSS) && /#pv-game > #pv-afk-modal \{ position: fixed;/.test(CSS));
 check("the page cannot slide sideways", /html\.cc-td #pv-game \{[^}]*overflow: clip;/.test(CSS));
@@ -164,6 +164,40 @@ function hoverReveals() {
 }
 const reveals = hoverReveals();
 check("nothing appears on hover alone where there is no real hover, so no first tap is swallowed", reveals.length === 0, reveals.join(" | "));
+
+// 2026-12-27. Undo put the turn back with a card still picked up, so the
+// card's panel stood where the Pool goes for the rest of the game; Undo asked
+// in the browser's grey confirm() box; and after a match the match layout
+// came back over Player Home, as the turn-sideways screen over every menu.
+// The live checks are in test_undo_turn.js and test_menus_upright.js.
+const block = (src, from) => {
+  const i = src.indexOf("{", from); if (from < 0 || i < 0) return "";
+  for (let k = i, d = 0; k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}" && --d === 0) return src.slice(from, k + 1); }
+  return "";
+};
+const RESET = block(APP, APP.indexOf("function resetTurnStaging()"));
+check("Undo lets go of the dock's pick", /window\.__ccThumb\.clear\(\)/.test(RESET), RESET.slice(0, 160));
+check("a pick lasts only as long as the turn it was made in",
+  /var pickTurn = "";/.test(DOCK) && /else if \(pickTurn !== turnNow\) \{ sel = null; mov = null; staged = null;/.test(DOCK));
+const UNDO = block(APP, APP.indexOf('document.getElementById("pv-undo-btn").addEventListener("click"'));
+check("Undo asks in the game's own popup, never the browser's confirm()",
+  UNDO.length > 400 && /await _askUndo\(/.test(UNDO) && !/\bconfirm\(/.test(code(UNDO)), UNDO.length);
+check("the popup is on the table, in the game's words",
+  /<div id="undo-pop" hidden>/.test(HTML) && /id="undo-pop-keep">Keep playing</.test(HTML) && /#pv-game > #undo-pop \{ position: fixed; z-index: 9250; \}/.test(CSS));
+check("the match layout is only for a table that is on screen",
+  /function tableUp\(\)/.test(DEV) && /else if \(r\.mobile && !r\.gate\) setGame\(\);/.test(DEV));
+check("a state that arrives after the room was left is dropped",
+  /function applyServerPayload\(d\) \{\s*if \(!d \|\| d\.ok === false\) return false;[\s\S]{0,420}?if \(!roomId\) return false;/.test(APP));
+check("the dock's redraw never redraws a game that was left", /rerender: \(\) => \{\s*if \(!roomId\) return;/.test(APP));
+check("a lost room leaves the table the way Leave does",
+  /_roomLostShown = false;\s*roomId = null;[\s\S]{0,320}?window\._bsSetVisible\?\.\(false\)/.test(APP));
+// The sign-in chooser keeps its last pane after the screen goes away, so a
+// guest's chooser says "guest" all game, and its Escape (document, capture)
+// stopped the key before the Undo popup ever heard it.
+check("the sign-in screen's Escape answers only while that screen is up",
+  /AO_ESCAPES_TO = [\s\S]{0,1400}?addEventListener\("keydown", \(e\) => \{\s*if \(e\.key !== "Escape"\) return;[\s\S]{0,600}?const scr = \$a\("auth-screen"\);\s*if \(!scr \|\| scr\.classList\.contains\("hidden"\)\) return;/.test(APP));
+check("the Undo popup hears Escape first and keeps it",
+  /window\.addEventListener\("keydown", \(e\) => \{\s*if \(!_undoAsk \|\| e\.key !== "Escape"\) return;\s*e\.preventDefault\(\); e\.stopPropagation\(\);\s*_undoAsk\.done\(false\);\s*\}, true\);/.test(APP));
 if (process.argv[2] === "source") done();
 
 // ── 2. PLAY ───────────────────────────────────────────────────────────────

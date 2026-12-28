@@ -758,6 +758,76 @@
     }
     #end-turn-confirm:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(95,179,214,.55); filter: brightness(1.06); }
 
+    /* ── UNDO TURN, ASKED IN THE GAME'S OWN VOICE (#undo-pop) ───────── */
+    /* Not a window over the game: the table stays bright and in plain view
+       (no dim, no blur), and a small shell-cream card, the same as the
+       thumb dock's own panels, rises out of the Undo button with a tail that
+       points back at it. A critter from the game, the question in the
+       table's Cinzel, the answer in plain words, and two buttons the size of
+       a thumb. The layer under it is all but clear and only catches the tap
+       that means "never mind". _placeUndoPop() in preview-app.js puts it
+       above the button on the computer table's bar (.at-top) and beside it
+       on the dock's rail (.at-left). */
+    #undo-pop {
+      display: none; position: fixed; inset: 0; z-index: 9250;
+      background: rgba(13,42,82,.05);
+      -webkit-tap-highlight-color: transparent;
+    }
+    #undo-pop.open { display: block; }
+    #undo-pop-card {
+      position: fixed; left: 50%; top: 50%;
+      width: min(340px, calc(100vw - 20px)); box-sizing: border-box;
+      display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+      column-gap: 12px; row-gap: 12px;
+      padding: 14px 16px 14px 14px;
+      background: linear-gradient(176deg, var(--cr-surface) 0%, var(--cr-surface-2) 100%);
+      border: 2px solid rgba(232,179,74,.72); border-radius: 18px;
+      box-shadow: var(--cr-lift), inset 0 1px 0 rgba(255,255,255,.7);
+      color: var(--cr-ink); font-family: "Nunito", sans-serif; text-align: left;
+      --undo-tail: 50%;
+      animation: undo-pop-rise .26s cubic-bezier(.2,.9,.3,1.15) both;
+    }
+    #undo-pop.at-left #undo-pop-card { animation-name: undo-pop-slide; }
+    @keyframes undo-pop-rise { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+    @keyframes undo-pop-slide { from { opacity: 0; transform: translateX(10px) scale(.96); } to { opacity: 1; transform: none; } }
+    /* The tail: a turned square in the card's own sand, its two outer edges
+       in the card's gold, pointing at the button. */
+    #undo-pop-card::after {
+      content: ""; position: absolute; width: 14px; height: 14px;
+      background: rgba(246,234,212,1); border: 2px solid rgba(232,179,74,.72);
+      transform: rotate(45deg); pointer-events: none;
+    }
+    #undo-pop.at-top #undo-pop-card::after { left: calc(var(--undo-tail) - 9px); bottom: -9px; border-left: 0; border-top: 0; }
+    #undo-pop.at-left #undo-pop-card::after { top: calc(var(--undo-tail) - 9px); right: -9px; border-left: 0; border-bottom: 0; }
+    #undo-pop.at-center #undo-pop-card::after { display: none; }
+    #undo-pop-art {
+      width: 54px; height: 54px; border-radius: 50%; object-fit: cover;
+      background: var(--cr-aqua); border: 2px solid #fff;
+      box-shadow: 0 2px 8px rgba(21,50,92,.18);
+    }
+    #undo-pop-title {
+      font-family: "Cinzel", serif; font-weight: 700; color: var(--cr-navy);
+      font-size: 17px; line-height: 1.2; letter-spacing: .5px; margin: 0 0 4px;
+    }
+    #undo-pop-msg { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--cr-ink); opacity: .9; }
+    #undo-pop-buttons { grid-column: 1 / -1; display: flex; gap: 10px; }
+    #undo-pop-buttons button {
+      flex: 1 1 0; min-height: 44px; padding: 8px 12px; border-radius: 12px;
+      font-family: "Nunito", sans-serif; font-size: 14px; font-weight: 800; letter-spacing: .2px;
+      cursor: pointer; transition: transform .12s, box-shadow .15s, filter .15s;
+    }
+    #undo-pop-keep { background: rgba(255,255,255,.88); border: 1.5px solid rgba(95,179,214,.55); color: var(--cr-navy); }
+    #undo-pop-go {
+      background: linear-gradient(135deg, var(--cr-teal), #3a8fb5); border: 1.5px solid rgba(58,143,181,.6);
+      color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.18);
+    }
+    @media (hover: hover) {
+      #undo-pop-keep:hover { background: #fff; border-color: var(--cr-teal); transform: translateY(-1px); }
+      #undo-pop-go:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(95,179,214,.5); filter: brightness(1.06); }
+    }
+    #undo-pop-buttons button:focus-visible { outline: 3px solid var(--cr-gold); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { #undo-pop-card { animation: none; } }
+
     /* ── COMPETITIVE RULES POPUP (ccCompRulesGate) ──────────────── */
     /* Comes up the moment someone picks Competitive to create a game or goes
        to join one. The reef's own palette, like the confirm dialogs above:
@@ -1678,6 +1748,7 @@
        was squeezed into the table (the away dialog 487px tall on a 342px
        phone) instead of covering it. */
     #pv-game > #move-confirm-modal, #pv-game > #end-turn-modal { position: fixed; z-index: 9200; }
+    #pv-game > #undo-pop { position: fixed; z-index: 9250; }
     #pv-game > #pv-afk-modal { position: fixed; z-index: 9100; }
     #pv-game > #pv-welcome-back-toast { position: fixed; z-index: 8500; }
 
@@ -14985,8 +15056,24 @@
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px; position: relative; z-index: 1;
     }
+    /* One column is five rows, and at full size five rows put Generate
+       Current under the bottom of a 360x640 phone: reachable by scrolling the
+       box, but nothing on screen says it is there. Tighter rows, and the two
+       counts (a single number each) share a row while the choices keep the
+       whole width their longest words need, so the button is in sight on the
+       first look. */
     @media (max-width: 380px) {
-      #new-current-box .nc-fields-row { grid-template-columns: 1fr; }
+      #new-current-box { padding: 22px 18px 18px; gap: 16px; }
+      #new-current-box .nc-fields-row { gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #new-current-box .nc-fields-row > .nc-field:not(#nc-field-humans):not(#nc-field-ai) { grid-column: 1 / -1; }
+    }
+    /* An iPhone SE upright leaves Safari 548px of page. The rows close up
+       once more and the error line takes no room until it has something to
+       say, so Generate Current is in sight there too. */
+    @media (max-width: 380px) and (max-height: 600px) {
+      #new-current-box { gap: 12px; padding-top: 18px; padding-bottom: 16px; }
+      #new-current-box .nc-fields-row { gap: 10px; }
+      #nc-current-err:empty { display: none; }
     }
     #new-current-box .nc-field {
       display: flex; flex-direction: column; gap: 6px; min-width: 0;
@@ -15057,7 +15144,13 @@
     #nc-close:hover { background: rgba(210,235,255,.9); border-color: rgba(70,150,230,.65); }
     #nc-create-btn {
       position: relative; z-index: 1;
-      width: 100%; height: 82px;
+      /* The art is 7:1 with the words across its middle half, and it is drawn
+         with cover. In a box of a much squarer shape cover crops the ends:
+         the arrow came off "Generate Current" on a 412px phone, the words
+         themselves on a 360px one. So the button keeps close to the art's
+         shape: 82px tall at the box's full width, shorter on a phone, never
+         under 52px, and the lettering is always all there. */
+      width: 100%; height: auto; aspect-ratio: 5.2 / 1; max-height: 82px; min-height: 52px;
       /* The art is ONE baked PNG with "Generate Current →" painted into it,
          which is why the label below is transparent: printing the words again
          on top would double them. The cost of that is a button with no fill,
