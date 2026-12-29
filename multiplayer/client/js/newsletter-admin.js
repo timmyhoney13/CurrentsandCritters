@@ -1659,7 +1659,7 @@
       var t = el("table", "n-table");
       var thead = document.createElement("thead");
       var hr = document.createElement("tr");
-      ["Ref", "Name", "Email", "Ships to"].concat(names).concat(["Subtotal", "Shipping", "Newsletter", "From", "When"])
+      ["Ref", "Name", "Email", "Phone", "Ships to"].concat(names).concat(["Subtotal", "Shipping", "Newsletter", "From", "When"])
         .forEach(function (h) { hr.appendChild(el("th", null, h)); });
       thead.appendChild(hr); t.appendChild(thead);
       var tb = document.createElement("tbody");
@@ -1668,6 +1668,7 @@
         tr.appendChild(el("td", "n-when", r.reference));
         tr.appendChild(el("td", null, (r.first + " " + r.last).trim()));
         tr.appendChild(el("td", "n-email", r.email));
+        tr.appendChild(el("td", "n-when", r.phone || "-"));
         tr.appendChild(el("td", "n-when", (r.country + " " + (r.zip || "")).trim()));
         (d.perProduct || []).forEach(function (p) { tr.appendChild(el("td", null, num((r.items || {})[p.id] || 0))); });
         tr.appendChild(el("td", null, money(r.subtotalCents)));
