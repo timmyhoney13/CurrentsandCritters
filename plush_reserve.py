@@ -22,8 +22,9 @@ price is never stored, so a page that has been edited, cached or tampered with
 cannot put a different number into the list Tim will invoice from.
 
 THE RULES (mirrors plush_vote.py and partner_contact.py)
-  1. ONE RESERVATION PER EMAIL ADDRESS. The document id is a hash of the
-     address, so a double click, a retry after a slow cold start or somebody
+  1. ONE RESERVATION PER EMAIL ADDRESS (or per phone number when no email
+     was given; at least one of the two is required). The document id is a hash
+     of the address, so a double click, a retry after a slow cold start or somebody
      coming back to change their mind all land on the same document: an update,
      never a duplicate. The page is told which happened and says so.
   2. RATE LIMITED PER IP. New reservations per address per hour and per day are
@@ -260,6 +261,20 @@ ZIP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{1,10}[A-Za-z0-9]$")
 US_ZIP_RE = re.compile(r"^\d{5}(?:-\d{4})?$")
 
 
+def normalize_phone(value: Any) -> str:
+    """"+<digits>" for something that reads as a phone number, else "". A bare
+    10-digit number is taken as US/Canada."""
+    text = _one_line(value, 40)
+    if not re.match(r"^\+?[0-9 ().\-]+$", text):
+        return ""
+    digits = re.sub(r"\D", "", text)
+    if not 10 <= len(digits) <= 15:
+        return ""
+    if len(digits) == 10 and not text.startswith("+"):
+        digits = "1" + digits
+    return "+" + digits
+
+
 def validate(body: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
     """(clean fields, error). An empty error means it can be stored. The page
     makes these same checks first; this copy is the authority."""
@@ -269,6 +284,7 @@ def validate(body: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
         "first": _one_line(body.get("first"), NAME_MAX),
         "last": _one_line(body.get("last"), NAME_MAX),
         "email": nl_email.normalize_email(body.get("email")),
+        "phone": normalize_phone(body.get("phone")),
         "country": country if country in COUNTRY_NAMES else "",
         "zip": _one_line(body.get("zip"), ZIP_MAX).upper(),
         "items": clean_items(body.get("items")),
@@ -281,8 +297,14 @@ def validate(body: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
         return data, "Please add your first name."
     if not data["last"]:
         return data, "Please add your last name."
-    if not data["email"]:
+    email_given = bool(_one_line(body.get("email"), 254))
+    phone_given = bool(_one_line(body.get("phone"), 40))
+    if not email_given and not phone_given:
+        return data, "Please add an email address or a phone number."
+    if email_given and not data["email"]:
         return data, "That email address doesn't look right."
+    if phone_given and not data["phone"]:
+        return data, "That phone number doesn't look right."
     if not data["country"]:
         return data, "Please choose where it would ship."
     if data["zip"]:
@@ -299,10 +321,10 @@ def validate(body: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
     return data, ""
 
 
-def reservation_id(email: str) -> str:
+def reservation_id(email: str, phone: str = "") -> str:
     """The document id: a hash of the address, never the address in the clear
     (a document id turns up in logs and stack traces)."""
-    return hashlib.sha256(("plush-reserve|" + email).encode("utf-8")).hexdigest()[:32]
+    return hashlib.sha256(("plush-reserve|" + (email or "tel:" + phone)).encode("utf-8")).hexdigest()[:32]
 
 
 def reference_for(doc_id: str) -> str:
@@ -352,7 +374,7 @@ def reserve(body: Dict[str, Any], client: str = "") -> Dict[str, Any]:
     if db is None:
         return {"ok": False, "error": "unavailable", "message": UNAVAILABLE}
 
-    doc_id = reservation_id(data["email"])
+    doc_id = reservation_id(data["email"], data["phone"])
     try:
         ref = db.collection(COLLECTION).document(doc_id)
         snap = ref.get()
@@ -380,6 +402,7 @@ def reserve(body: Dict[str, Any], client: str = "") -> Dict[str, Any]:
         "first": data["first"],
         "last": data["last"],
         "email": data["email"],
+        "phone": data["phone"],
         "country": data["country"],
         "zip": data["zip"],
         "items": q["items"],
@@ -407,7 +430,9 @@ def reserve(body: Dict[str, Any], client: str = "") -> Dict[str, Any]:
 
     joined, join_error = "", ""
     if data["newsletter"]:
-        if _public_signup is None:
+        if not data["email"]:
+            join_error = "The newsletter is sent by email, so add an email address to join it."
+        elif _public_signup is None:
             join_error = "The newsletter isn't reachable right now, so that part didn't happen."
         else:
             try:
@@ -453,7 +478,7 @@ def build_admin_email(doc: Dict[str, Any]) -> Tuple[str, str, str]:
     verb = "updated" if doc.get("updatedExisting") else "new"
     subject = _one_line("Plush reservation (%s) %s: %s, %d plushie(s)"
                         % (verb, doc.get("reference", ""), who, q["count"]), 160)
-    rows = [("Reference", doc.get("reference", "")), ("Name", who), ("Email", doc.get("email", "")),
+    rows = [("Reference", doc.get("reference", "")), ("Name", who), ("Email", doc.get("email", "")), ("Phone", doc.get("phone", "")),
             ("Ships to", "%s %s" % (COUNTRY_NAMES.get(doc.get("country", ""), doc.get("country", "")),
                                     doc.get("zip", "")))]
     rows += [(line["name"], "%d x %s = %s" % (line["qty"], money(line["unitCents"]), money(line["lineCents"])))
@@ -468,7 +493,7 @@ def build_admin_email(doc: Dict[str, Any]) -> Tuple[str, str, str]:
              ("Newsletter", "Yes, ticked the box" if doc.get("newsletter") else "No"),
              ("From", "beardedsealstudios.com" if doc.get("site") == "bss" else "currentsandcritters.com")]
     text = "\n".join("%-22s %s" % (k + ":", v) for k, v in rows) + \
-        "\n\nNo payment was taken. Reply to confirm when pre-orders open.\n"
+        "\n\nNo payment was taken. Contact them to confirm when pre-orders open.\n"
     html = ('<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;'
             'font-size:15px;color:#12303d;max-width:560px"><p style="color:#5a7b88;font-size:13px">'
             'A plush reservation came in. No payment was taken.</p><table style="border-collapse:collapse">'
@@ -523,9 +548,9 @@ def reservation_rows(limit: int = 5000) -> List[Dict[str, Any]]:
         q = quote(d.get("items") or {}, d.get("country") or "US")
         at = int(d.get("updated") or d.get("created") or 0)
         rows.append({
-            "reference": reference_for(str(getattr(snap, "id", "") or reservation_id(str(d.get("email") or "")))),
+            "reference": reference_for(str(getattr(snap, "id", "") or reservation_id(str(d.get("email") or ""), str(d.get("phone") or "")))),
             "first": _one_line(d.get("first"), NAME_MAX), "last": _one_line(d.get("last"), NAME_MAX),
-            "email": str(d.get("email") or ""), "country": str(d.get("country") or ""),
+            "email": str(d.get("email") or ""), "phone": str(d.get("phone") or ""), "country": str(d.get("country") or ""),
             "zip": str(d.get("zip") or ""), "items": q["items"], "count": q["count"],
             "subtotalCents": q["subtotalCents"], "freeShipping": q["freeShipping"],
             "newsletter": bool(d.get("newsletter")), "site": str(d.get("site") or "cc"),
@@ -553,13 +578,13 @@ def admin_view(limit: int = 5000) -> Dict[str, Any]:
 def reservations_csv(rows: List[Dict[str, Any]]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator="\n")
-    w.writerow(["Reference", "First name", "Last name", "Email", "Country", "ZIP / postal code"]
+    w.writerow(["Reference", "First name", "Last name", "Email", "Phone", "Country", "ZIP / postal code"]
                + [NAMES[pid] for pid in PRODUCT_IDS]
                + ["Total plushies", "Merchandise subtotal", "Free shipping", "Newsletter",
                   "Site", "Status", "Updated (UTC)"])
     for r in rows:
         w.writerow([_csv_safe(r["reference"]), _csv_safe(r["first"]), _csv_safe(r["last"]),
-                    _csv_safe(r["email"]), _csv_safe(r["country"]), _csv_safe(r["zip"])]
+                    _csv_safe(r["email"]), _csv_safe(r["phone"]), _csv_safe(r["country"]), _csv_safe(r["zip"])]
                    + [str(r["items"].get(pid, 0)) for pid in PRODUCT_IDS]
                    + [str(r["count"]), money(r["subtotalCents"]),
                       "Yes" if r["freeShipping"] else "No", "Yes" if r["newsletter"] else "No",

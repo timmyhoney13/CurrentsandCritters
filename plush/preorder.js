@@ -363,7 +363,8 @@
     var f = {
       first: h("input", { id: "ccpo-first", name: "given-name", autocomplete: "given-name", required: true, maxlength: "60" }),
       last: h("input", { id: "ccpo-last", name: "family-name", autocomplete: "family-name", required: true, maxlength: "60" }),
-      email: h("input", { id: "ccpo-email", name: "email", type: "email", autocomplete: "email", required: true, maxlength: "254", inputmode: "email" }),
+      email: h("input", { id: "ccpo-email", name: "email", type: "email", autocomplete: "email", maxlength: "254", inputmode: "email" }),
+      phone: h("input", { id: "ccpo-phone", name: "phone", type: "tel", autocomplete: "tel", maxlength: "30", inputmode: "tel" }),
       country: h("select", { id: "ccpo-country", name: "country", autocomplete: "country" },
         COUNTRIES.map(function (c) { return h("option", { value: c[0], text: c[1] }); })),
       zip: h("input", { id: "ccpo-zip", name: "postal-code", autocomplete: "postal-code", maxlength: "12", inputmode: "text" }),
@@ -379,16 +380,17 @@
 
     var el = h("form", { class: "ccpo-form", novalidate: true }, [
       h("h3", { class: "ccpo-form-title" }, ["Your details"]),
-      h("p", { class: "ccpo-form-sub", text: "Just what we need to save your spot and email you when pre-orders open." }),
+      h("p", { class: "ccpo-form-sub", text: "Just what we need to save your spot and reach you when pre-orders open. Add an email, a phone number, or both." }),
       errBox,
       h("div", { class: "ccpo-grid2" }, [field("First name", f.first), field("Last name", f.last)]),
       field("Email", f.email),
+      field("Phone number", f.phone),
       h("div", { class: "ccpo-grid2" }, [field("Ships to", f.country), field("ZIP / postal code", f.zip, "(optional)")]),
       h("label", { class: "ccpo-check" }, [f.news, h("span", { class: "ccpo-box", "aria-hidden": "true" }, [icon("check")]),
         h("span", { text: "Send me Currents and Critters news too (optional)." })]),
       h("div", { class: "ccpo-trap", "aria-hidden": "true" }, [h("label", null, ["Company website", f.trap])]),
       btn, status,
-      h("p", { class: "ccpo-fine", html: "Free and non-binding: no card needed and nothing is charged today. When pre-orders open we'll email you to confirm, and shipping and sales tax are calculated at checkout. We only use your details for this reservation. <a href=\"" + privacy + "\" target=\"_blank\" rel=\"noopener\">Privacy Policy</a>" })
+      h("p", { class: "ccpo-fine", html: "Free and non-binding: no card needed and nothing is charged today. When pre-orders open we'll email or text you to confirm, and shipping and sales tax are calculated at checkout. We only use your details for this reservation. <a href=\"" + privacy + "\" target=\"_blank\" rel=\"noopener\">Privacy Policy</a>" })
     ]);
 
     function setErr(input, msg) {
@@ -397,15 +399,20 @@
       input.setAttribute("aria-invalid", msg ? "true" : "false");
       input.closest(".ccpo-field").classList.toggle("is-bad", !!msg);
     }
-    [f.first, f.last, f.email, f.zip].forEach(function (i) { i.addEventListener("input", function () { setErr(i, ""); }); });
+    [f.first, f.last, f.email, f.phone, f.zip].forEach(function (i) { i.addEventListener("input", function () { setErr(i, ""); }); });
 
     function check() {
       var bad = [];
-      var first = f.first.value.trim(), last = f.last.value.trim(), email = f.email.value.trim(), zip = f.zip.value.trim();
+      var first = f.first.value.trim(), last = f.last.value.trim(), email = f.email.value.trim(), phone = f.phone.value.trim(), zip = f.zip.value.trim();
       setErr(f.first, first ? "" : "Please add your first name."); if (!first) bad.push(f.first);
       setErr(f.last, last ? "" : "Please add your last name."); if (!last) bad.push(f.last);
       var okEmail = /^[^\s@,;<>]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/.test(email);
-      setErr(f.email, okEmail ? "" : (email ? "That email address doesn't look right." : "Please add your email.")); if (!okEmail) bad.push(f.email);
+      var digits = phone.replace(/\D/g, "").length;
+      var okPhone = /^\+?[0-9 ().\-]+$/.test(phone) && digits >= 10 && digits <= 15;
+      setErr(f.email, email && !okEmail ? "That email address doesn't look right." : (!email && !phone ? "Please add an email or a phone number." : ""));
+      if ((email && !okEmail) || (!email && !phone)) bad.push(f.email);
+      setErr(f.phone, phone && !okPhone ? "That phone number doesn't look right." : ""); if (phone && !okPhone) bad.push(f.phone);
+      if (phone) setErr(f.email, email && !okEmail ? "That email address doesn't look right." : "");
       var zipOk = !zip || (f.country.value === "US" ? /^\d{5}(-\d{4})?$/.test(zip) : /^[A-Za-z0-9][A-Za-z0-9 \-]{1,10}[A-Za-z0-9]$/.test(zip));
       setErr(f.zip, zipOk ? "" : (f.country.value === "US" ? "Use a 5-digit ZIP, like 37203." : "That postal code doesn't look right.")); if (!zipOk) bad.push(f.zip);
       return bad;
@@ -428,7 +435,7 @@
       var ctrl = window.AbortController ? new AbortController() : null;
       var kill = setTimeout(function () { if (ctrl) ctrl.abort(); }, 90000);
       var items = {}; CAT.products.forEach(function (p) { items[p.id] = state.items[p.id] | 0; });
-      var payload = { first: f.first.value.trim(), last: f.last.value.trim(), email: f.email.value.trim(),
+      var payload = { first: f.first.value.trim(), last: f.last.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
         country: f.country.value, zip: f.zip.value.trim(), items: items, newsletter: f.news.checked,
         site: site, company_site: f.trap.value, catalogVersion: CAT.version };
       fetch(API + "/api/plush/reserve", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
@@ -442,7 +449,7 @@
           var msg = (err && err.message && err.message !== "Failed to fetch" && err.name !== "AbortError") ? err.message
             : "We couldn't reach our reservation server just now.";
           var body = "Hi! I'd like to reserve:\n" + q.lines.map(function (l) { return "- " + l.qty + " x " + l.p.name; }).join("\n") +
-            "\n\nName: " + payload.first + " " + payload.last + "\nShips to: " + payload.country + " " + payload.zip + "\n";
+            "\n\nPhone: " + payload.phone + "\nName: " + payload.first + " " + payload.last + "\nShips to: " + payload.country + " " + payload.zip + "\n";
           errBox.hidden = false; errBox.innerHTML = "";
           errBox.appendChild(document.createTextNode(msg + " "));
           errBox.appendChild(h("a", { href: "mailto:" + inbox + "?subject=" + encodeURIComponent("Plush reservation") + "&body=" + encodeURIComponent(body), text: "Email your reservation to us instead →" }));
@@ -460,7 +467,7 @@
       var ok = h("div", { class: "ccpo-done", tabindex: "-1" }, [
         h("div", { class: "ccpo-done-badge" }, [icon("check")]),
         h("h3", { text: d.updated ? "Reservation updated!" : "You’re on the list, " + payload.first + "!" }),
-        h("p", { text: "We'll email " + payload.email + " the moment pre-orders open, so you can confirm and pay. Nothing has been charged." }),
+        h("p", { text: "We'll " + [payload.email ? "email " + payload.email : "", payload.phone ? "text " + payload.phone : ""].filter(Boolean).join(" and ") + " the moment pre-orders open, so you can confirm and pay. Nothing has been charged." }),
         h("ul", { class: "ccpo-done-lines" }, lines),
         h("p", { class: "ccpo-done-meta" }, [
           "Subtotal ", h("b", { text: money(d.subtotalCents) }), d.discountCents ? " (" + money(d.discountCents) + " off)" : "", d.freeShipping ? " · Free standard shipping" : d.freeShippingFirst ? " · Free shipping on 3, extras calculated at checkout" : " · Shipping calculated at checkout",
@@ -511,7 +518,7 @@
     return h("header", { class: "ccpo-hero" }, [
       h("p", { class: "ccpo-pill" }, [h("span", { class: "ccpo-dot is-live" }), "Pre-order reservations are open"]),
       h("h1", { class: "ccpo-h1", html: "Critters you can <em>hold.</em>" }),
-      h("p", { class: "ccpo-lead", text: "The Whale Shark and the Loggerhead Sea Turtle are swimming off the Currents and Critters cards and into your arms. Reserve yours today. It's free, and we'll email you the moment pre-orders open." }),
+      h("p", { class: "ccpo-lead", text: "The Whale Shark and the Loggerhead Sea Turtle are swimming off the Currents and Critters cards and into your arms. Reserve yours today. It's free, and we'll reach out the moment pre-orders open." }),
       h("ul", { class: "ccpo-chips" }, [
         h("li", { class: "is-price" }, [h("b", { text: (CAT.priceDisplay ? "Price " : "") + money(CAT.products[0].priceCents) }), " each " + CAT.priceNote]),
         h("li", { class: "is-ship" }, [icon("truck"), "Order " + CAT.freeShippingMin + ": free shipping + " + dollars(CAT.bundleDiscountCents) + " off each in the USA"]),
@@ -522,7 +529,7 @@
   function steps() {
     // Step icons: the two plushie critters, taking turns.
     var S = [["whale-shark", "Reserve today", "Pick your plushies. Free, no card needed."],
-             ["loggerhead-sea-turtle", "We email you", "The moment pre-orders open, you hear first."],
+             ["loggerhead-sea-turtle", "We reach out", "The moment pre-orders open, you hear first."],
              ["whale-shark", "Confirm & pay", "Checkout calculates shipping and sales tax."],
              ["loggerhead-sea-turtle", "Launch day", "Plushies launch " + CAT.launchLabel + "."]];
     return h("ol", { class: "ccpo-steps", "aria-label": "How reserving works" }, S.map(function (s, i) {
@@ -552,14 +559,14 @@
   function faq(site) {
     var inbox = site === "bss" ? "timothy.honey@beardedsealstudios.com" : "currentsandcritters@gmail.com";
     var Q = [
-      ["Am I paying anything today?", "No. A reservation is free and non-binding, and we never ask for a card here. When pre-orders open, we email you a link to confirm your plushies and pay at checkout."],
+      ["Am I paying anything today?", "No. A reservation is free and non-binding, and we never ask for a card here. When pre-orders open, we send you a link to confirm your plushies and pay at checkout."],
       ["How much are the plushies?", "Each plushie is " + money(CAT.products[0].priceCents) + " " + CAT.priceNote + "."],
       ["How does the " + CAT.freeShippingMin + "-plushie deal work?", CAT.dealText + " The deal covers your first " + CAT.bundleMaxItems + " plushies (" + money(CAT.products[0].priceCents - CAT.bundleDiscountCents) + " each); any more are full price, and their shipping is calculated at checkout. Outside the USA the " + dollars(CAT.bundleDiscountCents) + " off each still applies. With 1 or 2 plushies, shipping is calculated at checkout. Sales tax still applies."],
       ["How big are they, and what are they made of?", "Each one is " + CAT.products[0].sizeCm + " cm (about " + (Math.round(CAT.products[0].sizeCm / 2.54 * 10) / 10) + " in) and weighs " + CAT.products[0].weightLb + " lbs. They're made with premium ultra-soft plush fabric and securely enclosed weighted filling."],
       ["What's the in-game unlock?", CAT.unlock],
       ["When do they launch?", "The first plushies launch on Groundhog Day, " + CAT.launchLabel + "."],
-      ["Can I change or cancel my reservation?", "Yes. Reserve again with the same email and we'll update your quantities instead of adding a second reservation. To cancel, just email " + inbox + "."],
-      ["What do you do with my details?", "We use them only for your reservation: to email you when pre-orders open and to estimate shipping. You're only added to our newsletter if you tick that box."]
+      ["Can I change or cancel my reservation?", "Yes. Reserve again with the same email (or the same phone number, if you only gave a phone) and we'll update your quantities instead of adding a second reservation. To cancel, just email " + inbox + "."],
+      ["What do you do with my details?", "We use them only for your reservation: to email or text you when pre-orders open and to estimate shipping. You're only added to our newsletter if you tick that box."]
     ];
     return h("section", { class: "ccpo-faq", "aria-labelledby": "ccpo-faq-h" }, [
       h("p", { class: "ccpo-eyebrow", text: "Questions" }),
