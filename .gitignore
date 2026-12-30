@@ -258,6 +258,15 @@
 # and nothing anybody typed, and the page and the server really being wired to
 # each other.
 !test_plush_vote.py
+# Learn and Dive's leaderboard for the website copy of the kids' game: one row
+# per device, nicknames checked by the game's own word filter, scores checked
+# for how fast they can grow, kept as ONE Firestore document. The server
+# imports it, so a missing entry here is a server that will not boot.
+!learn_and_dive_board.py
+# Its tests: the name rules and animal list matching the game's own files,
+# a device's key guarding its row, names unique, scores clamped, the stored
+# board never overwritten after a failed read, and the real HTTP routes.
+!test_learn_and_dive_board.py
 # Plush RESERVATIONS: the pre-order page on currentsandcritters.com/preorder AND
 # beardedsealstudios.com/preorder (which loads plush/preorder.js and
 # plush/catalog.json from this site). plush_reserve.py is imported at module

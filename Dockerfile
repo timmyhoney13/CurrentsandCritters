@@ -63,6 +63,7 @@ COPY partner_contact.py /app/partner_contact.py
 # so a missing COPY here is a server that will not boot, not a vote that
 # quietly stops counting.
 COPY plush_vote.py /app/plush_vote.py
+COPY learn_and_dive_board.py /app/learn_and_dive_board.py
 # Plush reservations (the pre-order page on both websites) and the ONE plush
 # catalog it recomputes every total from. Module-scope import, so a missing
 # COPY here is a server that will not boot.

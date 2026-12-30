@@ -69,18 +69,28 @@
   //                     (windup) before it lunges at you, and it feels fast movement close by (`sense`).
   // Diets: barracuda eat mullets, herrings and anchovies (Florida Museum), sardines too; Pacific bonito eat
   // sardines, anchovies and squid (California Sea Grant); tarpon eat menhaden (NOAA); goliath groupers live around piers and bridges and eat mostly crabs,
-  // and fish too (FWC); bite marks show great white sharks attack bottlenose dolphins, uncommonly. A goliath
-  // grouper hunting a roosterfish is the game's choice, not a documented meal (see ANIMAL_ROSTER.md).
+  // and fish too (FWC); bite marks show great white sharks attack bottlenose dolphins, uncommonly. Which of your
+  // animals each hunter goes after is the game's choice, not a documented meal (see ANIMAL_ROSTER.md).
+  // Two ways of hunting you (owner, 2026-12-29: "make sure that animals like the barracuda are hostile to you at
+  // almost any level and they will swim after you for a bit then stop vs the goliath grouper does the charge thing"):
+  //   chase (barracuda, bonito, sailfish, tarpon, and the sharks and squid): it swims after you for
+  //          ECONOMY.hunterChaseSeconds (or its own chaseFor), darting when close, then gives up and swims away.
+  //          The Pier's four go after every animal but the Dolphin, which is bigger than all of them.
+  //   ambush (style 'ambush', the goliath grouper): it never chases. It waits by the pilings; when you swim
+  //          close (lurk.sense from its mouth) it shakes for lurk.tell seconds, charges in a straight line at
+  //          where you are heading, and stops: then it rests lurk.rest seconds. Swim to the side when it shakes.
   const BIGFISH = {
     mullet: { role: 'prey', food: 'bigmullet', size: 100, speed: 150 },
     bunker: { role: 'prey', food: 'bigbunker', size: 104, speed: 160 },
-    barracuda: { role: 'hunter', size: 175, speed: 95, chase: 300, hunts: ['mullet'], feeds: ['bigmullet', 'smallfish'], escape: 8 },
-    bonito: { role: 'hunter', size: 150, speed: 110, chase: 300, hunts: ['sardine'], feeds: ['smallfish', 'squid'], escape: 10 },
-    tarpon: { role: 'hunter', size: 215, speed: 80, chase: 280, hunts: ['bunker'], feeds: ['bigbunker'], escape: 12 },
-    // the Pier's own goliath grouper and great white shark: plain hunters (art = the painting they use). The
-    // grouper waits by the deep pilings for a Roosterfish, the shark cruises over the sand for a Dolphin.
-    'pier-grouper': { role: 'hunter', art: 'goliath-grouper', size: 250, speed: 60, chase: 300, hunts: ['roosterfish'], feeds: ['bigmullet'], escape: 16 },
-    'pier-shark': { role: 'hunter', art: 'great-white-shark', size: 320, speed: 120, chase: 330, hunts: ['bottlenose-dolphin'], feeds: ['bigbunker'], escape: 20 },
+    barracuda: { role: 'hunter', size: 175, speed: 95, chase: 300, hunts: ['mullet', 'sardine', 'bunker', 'roosterfish'], feeds: ['bigmullet', 'smallfish'], escape: 8 },
+    bonito: { role: 'hunter', size: 150, speed: 110, chase: 300, hunts: ['mullet', 'sardine', 'bunker', 'roosterfish'], feeds: ['smallfish', 'squid'], escape: 10 },
+    tarpon: { role: 'hunter', size: 215, speed: 80, chase: 280, hunts: ['mullet', 'sardine', 'bunker', 'roosterfish'], feeds: ['bigbunker'], escape: 12 },
+    // the Pier's own goliath grouper and great white shark (art = the painting they use). The grouper waits by the
+    // deep pilings and charges whoever swims close (style 'ambush', lurk: see above); the shark cruises over the
+    // sand and chases the two animals that swim down there. The Mullet and the Sardine cannot swim that deep.
+    'pier-grouper': { role: 'hunter', style: 'ambush', art: 'goliath-grouper', size: 250, speed: 60, chase: 300, hunts: ['bunker', 'roosterfish', 'bottlenose-dolphin'], feeds: ['bigmullet'], escape: 16,
+      lurk: { sense: 340, tell: 0.6, speed: 900, overshoot: 170, time: 0.7, rest: 3.5 } },
+    'pier-shark': { role: 'hunter', art: 'great-white-shark', size: 320, speed: 120, chase: 330, hunts: ['roosterfish', 'bottlenose-dolphin'], feeds: ['bigbunker'], escape: 20 },
     // The two bosses live in the Boss Arena (the Artificial Reef), one at a time, and fight only a Bottlenose
     // Dolphin (owner, 2026-12-29: "make the artificial reef area the boss arena and you can only access it if
     // you have reached the bottlenose dolphin or higher"). You hit only the TAIL, from behind, and after each hit
@@ -105,8 +115,8 @@
     // fish and other squid with their two long tentacles. Which of your animals each one chases is the game's choice.
     // A deep hunter is quicker to notice you (sense, world pixels), chases for longer (chaseFor, seconds) and
     // darts again sooner (hunt: these numbers in place of ECONOMY.hunt's): the Deep Ocean is the dangerous place.
-    sailfish: { role: 'hunter', size: 205, speed: 105, chase: 330, hunts: ['sardine'], feeds: ['smallfish'], escape: 10 },
-    'reef-barracuda': { role: 'hunter', art: 'barracuda', size: 175, speed: 95, chase: 310, hunts: ['sardine', 'bunker'], escape: 10 },
+    sailfish: { role: 'hunter', size: 205, speed: 105, chase: 330, hunts: ['mullet', 'sardine', 'bunker', 'roosterfish'], feeds: ['smallfish'], escape: 10 },
+    'reef-barracuda': { role: 'hunter', art: 'barracuda', size: 175, speed: 95, chase: 310, hunts: ['sardine', 'bunker', 'roosterfish'], escape: 10 },
     'kelp-shark': { role: 'hunter', art: 'great-white-shark', size: 330, speed: 115, chase: 340, hunts: ['bunker', 'roosterfish', 'bottlenose-dolphin'], escape: 18 },
     'deep-squid': { role: 'hunter', art: 'giant-squid', size: 300, speed: 95, chase: 360, hunts: ['roosterfish', 'bottlenose-dolphin'], escape: 14,
       sense: 640, chaseFor: 6, hunt: { chaseShare: 0.96, dartRange: 300, dartCd: 0.8 } },
@@ -148,11 +158,11 @@
   // zone has one passage to a place, on alternating sides (Coral Reef right, Kelp Garden left, Boss Arena right),
   // and the Deep Ocean is down through a little cave in the bottom-left corner (owner, 2026-12-29).
   const ZONES = [
-    { id: 'shallows', name: 'Sunny Shallows', from: 0, to: 0.18, lives: `Critter Cove, ${root.GULP_SITE ? 'the My Records sign' : 'the leaderboard'} and the daily chest. Plankton drifts here, gulls drop gifts, and you can leap out of the water.`, special: 'Critter Cove, gifts from the gulls, and leaps', icon: 'hermit-crab' },
+    { id: 'shallows', name: 'Sunny Shallows', from: 0, to: 0.18, lives: `Critter Cove, the leaderboard and the daily chest. Plankton drifts here, gulls drop gifts, and you can leap out of the water.`, special: 'Critter Cove, gifts from the gulls, and leaps', icon: 'hermit-crab' },
     { id: 'shoals', name: 'Sardine Shoals', from: 0.18, to: 0.4, lives: 'Sardine schools swim here: hide in one when a hunter comes. Barracuda, bonito and sailfish hunt here, and the way to the Coral Reef is on the right.', special: 'Sardine schools to hide in, and the way to the Coral Reef (right)', icon: 'sardine' },
     { id: 'blue', name: 'Big Fish Blue', from: 0.4, to: 0.64, lives: 'Adult mullet on one side of the big piling, adult bunker on the other: big meals that help you grow. Tarpon hunt here, and the way to the Kelp Garden is on the left.', special: 'Big meals: adult mullet and bunker, and the way to the Kelp Garden (left)', icon: 'tarpon' },
-    { id: 'pilings', name: 'Deep Pilings', from: 0.64, to: 0.84, lives: 'Goliath groupers wait among the deep pilings for a Roosterfish. The way to the Boss Arena is on the right.', special: 'Goliath groupers, and the way to the Boss Arena (right)', icon: 'goliath-grouper' },
-    { id: 'sand', name: 'Sandy Deep', from: 0.84, to: 1.0001, lives: 'King crabs walk the bottom and pinch, bobtail squid jet over the sand, and great white sharks hunt the Bottlenose Dolphin. The little cave in the bottom-left corner leads down to the Deep Ocean.', special: 'King crabs, bobtail squid, and the cave down to the Deep Ocean (bottom left)', icon: 'bobtail-squid' }
+    { id: 'pilings', name: 'Deep Pilings', from: 0.64, to: 0.84, lives: 'Goliath groupers wait among the deep pilings and charge at whoever swims close. The way to the Boss Arena is on the right.', special: 'Goliath groupers, and the way to the Boss Arena (right)', icon: 'goliath-grouper' },
+    { id: 'sand', name: 'Sandy Deep', from: 0.84, to: 1.0001, lives: 'King crabs walk the bottom and pinch, bobtail squid jet over the sand, and great white sharks hunt the Roosterfish and the Bottlenose Dolphin. The little cave in the bottom-left corner leads down to the Deep Ocean.', special: 'King crabs, bobtail squid, and the cave down to the Deep Ocean (bottom left)', icon: 'bobtail-squid' }
   ];
 
   // Places to explore beside the Pier (owner, 2026-12-28: "make there different places to explore and maybe a
@@ -299,7 +309,7 @@
     bigfishRespawn: 9, // seconds before an eaten big baitfish is replaced
     hunterSense: 380,  // how close you can get before a hunter notices you
     huntersAfterSales: 1, // hunters leave a new player alone until their first trade at Critter Cove
-    hunterChaseSeconds: 4.5, // a hunter gives up after this long: you got away
+    hunterChaseSeconds: 4.5, // a hunter gives up after this long: you got away, and it swims off and rests (hunt.rest)
     // A hunter can really catch you (owner, 2026-12-29: "make sure ... bigger fish can kill you"). It chases at
     // chaseShare of your top speed; once close (dartRange from its mouth) it stops and shakes for `tell` seconds,
     // then darts dartSpeed x your top speed for dartTime seconds at where you will be. Swim the other way when it
@@ -309,14 +319,18 @@
     // Feeding: every feedEvery seconds a hunter looks for one of its `feeds` within feedRange and darts after it
     // for at most feedTime seconds. It never takes a golden one, one near the hub, or one of the last feedKeep
     // of its kind in the water, so there is always food left for you.
+    // Now that most hunters go after most animals (2026-12-29), at most `together` of them are after you at once,
+    // and when one gives up the others wait `breather` seconds before one of them starts, so a chase ends and you
+    // get a moment before the next. A hunter that gave up rests `rest` seconds, swimming away from you.
     hunt: { chaseShare: 0.92, dartRange: 250, tell: 0.3, dartTime: 0.42, dartSpeed: 2.1, dartCd: 1.2, recover: 0.8, mouthPad: 26,
-      feedEvery: [18, 36], feedRange: 900, feedTime: 6, feedKeep: 4, feedBurst: 230 },
+      feedEvery: [18, 36], feedRange: 900, feedTime: 6, feedKeep: 4, feedBurst: 230, together: 2, breather: 2, rest: 5 },
     shieldSeconds: 4,  // after a hunter catches you, a bubble keeps you safe this long
     // Safety in numbers: inside a sardine school, or beside the pier's piling, a hunter's lunge misses.
     // Real hunters have a hard time picking one fish out of a crowd, and small fish shelter among pier posts.
     // (Bosses are dodged, not hidden from: a roosterfish or dolphin does not fit in a sardine school.)
     shelter: { schoolRadius: 150, schoolFish: 3, postMargin: 70, hold: 0.6, who: ['mullet', 'sardine', 'bunker'] }, // hold: seconds you stay safe after leaving
     escapePayEvery: 15, // seconds before the same hunter pays escape coins again, so hiding cannot be farmed
+    escapePayGap: 5, // and seconds between any two paid escapes, now that many hunters go after each animal
     // Boss fights (2026-12-28, in the Boss Arena since 2026-12-29): a boss hunts its own fish. While it attacks one
     // (its strike, and the busy moment after), its tail is open: swim into its tail to hit it (tailPad = how close
     // counts), and then the tail rests tailCd seconds before it can be hit again. BIGFISH.hp

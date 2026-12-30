@@ -41,7 +41,9 @@
   // a name from the save file or from somebody else's leaderboard row
   const allowed = n => typeof n === 'string' && SHOWN.test(n) && !/  /.test(n) && !rude(n);
   const pick = a => a[Math.floor(Math.random() * a.length)];
-  const made = () => pick(ADJ) + ' ' + pick(WHO);
+  // only pairs that fit in MAX letters: a longer one ("Speedy Hermit Crab") was cut short by tidy() when it was
+  // checked on Play, and joined as "Speedy Hermit Cr" (found 2026-12-29)
+  const made = () => { let n; do n = pick(ADJ) + ' ' + pick(WHO); while (n.length > MAX); return n; };
 
   const api = { tidy, check, allowed, rude, made, MAX };
   root.GULP_NAMES = api;

@@ -230,9 +230,11 @@
     seenBatch.push(id);
   });
   // only the three small animals can hide (pier.shelterAt); the bigger ones are told to turn away or Dash
-  bus.on('hunted', id => {
+  // the goliath grouper does not chase: it shakes, then charges in a straight line (style 'ambush')
+  bus.on('hunted', (id, style) => {
     const small = C.ECONOMY.shelter.who.includes(G.state.animal);
-    tip('hunted-' + id, `Watch out! A ${name(id)} is hunting you. When it shakes, turn away${small ? ', or hide in a sardine school or by the pier post' : ''}!`, 6500);
+    if (style === 'ambush') tip('hunted-' + id, `Watch out! A ${name(id)} is about to charge. When it shakes, swim to the side!`, 6500);
+    else tip('hunted-' + id, `Watch out! A ${name(id)} is hunting you. When it shakes, turn away${small ? ', or hide in a sardine school or by the pier post' : ''}! It gives up after a few seconds.`, 6500);
   });
   // a hunter eats one of the other fish: the first time you see it happen, say so
   const MEAL = { smallfish: 'a sardine', squid: 'a bobtail squid', bigmullet: 'an adult mullet', bigbunker: 'an adult bunker' };

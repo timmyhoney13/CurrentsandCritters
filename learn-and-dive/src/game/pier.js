@@ -35,6 +35,7 @@
   // The Pier's drifting food is plankton only: drawn algae tufts and seafloor bits looked like grass and flowers
   // painted over the art, so they were taken out (owner, 2026-12-28).
   const ANIMAL_FOOD = { smallfish: 1, squid: 1, bigfish: 1, bigmullet: 1, bigbunker: 1 }; // living things: never faded
+  const HUNTING = new Set(['chase', 'windup', 'dart', 'recover', 'lunge']); // a hunter in one of these is after you
   const sideX = side => side === 'left' ? [150, PILING[0] - 250] : side === 'right' ? [PILING[1] + 250, W - 150] : side === 'piling' ? [PILING[0] - 500, PILING[1] + 500] : [150, W - 150];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -278,27 +279,27 @@
     now() { return this.G.now ? this.G.now() : Date.now(); }
 
     // ---------------- the hub: the leaderboard and the daily chest ----------------
-    // The leaderboard is a cream sign in the water below Critter Cove, showing the top five (or, off claude.ai,
-    // your own coins). Tap it to open the full board. The daily chest sits below it, with a 24-hour timer.
-    // The website copy has no leaderboard (src/core/board.js): there the sign is My Records, your own numbers.
+    // The leaderboard is a cream sign in the water below Critter Cove, showing the top five (or, while it cannot
+    // be read, your own coins). Tap it to open the full board. The daily chest sits below it, with a 24-hour timer.
+    // Both copies have a leaderboard (src/core/board.js): the website's since 2026-12-29, where the sign used to be
+    // My Records (owner: "replace my records with leaderboards").
     makeHub() {
       const b = BOARD, t = (x, y, str, size, o) => txt(this, x, y, str, size, o).setDepth(22);
-      const site = !!(window.GULP_BOARD && !window.GULP_BOARD.enabled);
       const g = this.add.graphics().setDepth(21);
       g.fillStyle(0x15325c, 1).fillRoundedRect(b.x - b.w / 2 + 6, b.y - b.h / 2 + 10, b.w, b.h, 30); // its shadow, like every panel
       g.fillStyle(0xfef5e6, 1).fillRoundedRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 30);
       g.lineStyle(7, 0x15325c, 1).strokeRoundedRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 30);
       g.fillStyle(0xffd25a, 1).fillRoundedRect(b.x - b.w / 2 + 12, b.y - b.h / 2 + 12, b.w - 24, 58, 20);
-      t(b.x, b.y - b.h / 2 + 41, site ? 'My Records' : 'Leaderboard', 30).setOrigin(0.5);
+      t(b.x, b.y - b.h / 2 + 41, 'Leaderboard', 30).setOrigin(0.5);
       const rows = [];
       for (let i = 0; i < 5; i++) {
         const y = b.y - b.h / 2 + 100 + i * 40;
-        rows.push({ rank: t(b.x - b.w / 2 + 26, y, '', 22).setOrigin(0, 0.5), name: t(b.x - b.w / 2 + (site ? 26 : 62), y, '', 22).setOrigin(0, 0.5), coins: t(b.x + b.w / 2 - 26, y, '', 22).setOrigin(1, 0.5) });
+        rows.push({ rank: t(b.x - b.w / 2 + 26, y, '', 22).setOrigin(0, 0.5), name: t(b.x - b.w / 2 + 62, y, '', 22).setOrigin(0, 0.5), coins: t(b.x + b.w / 2 - 26, y, '', 22).setOrigin(1, 0.5) });
       }
       const foot = t(b.x, b.y + b.h / 2 - 24, 'Tap to see it all', 17, { color: '#4a6f94' }).setOrigin(0.5);
       this.board = { g, rows, foot, t: 0 };
       this.add.zone(b.x, b.y, b.w, b.h).setDepth(22).setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => { if (this.mode === 'play' && this.G.hud) this.G.hud.openJournal(site ? 'records' : 'board'); });
+        .on('pointerdown', () => { if (this.mode === 'play' && this.G.hud) this.G.hud.openJournal('board'); });
       // the daily chest: shut and glowing when it is ready, open with a countdown until it is ready again
       const c = this.chest = { x: CHEST.x, y: CHEST.y, ready: false };
       c.glow = this.add.image(c.x, c.y, 'glow').setDepth(20).setTint(0xffd25a).setAlpha(0);
@@ -312,14 +313,6 @@
       const bd = this.board, B = window.GULP_BOARD, s = this.s;
       const fmt = n => Math.floor(n).toLocaleString('en-US');
       const set = (i, rank, name, coins, mine) => { const r = bd.rows[i]; r.rank.setText(rank); r.name.setText(name); r.coins.setText(coins); for (const t of [r.rank, r.name, r.coins]) t.setColor(mine ? '#a8321f' : '#15325c'); };
-      if (B && !B.enabled) { // the website copy: your own numbers, the same ones as the journal's My Records
-        const L = s.life, mins = Math.floor((L.played || 0) / 60);
-        [['Coins earned', fmt(L.coins)], ['Animals met', fmt(s.found.length + (s.seen || []).length)], ['Badges', fmt(s.ach.length)],
-          ['Bosses beaten', fmt(Object.values(L.bosses || {}).reduce((a, n) => a + n, 0))],
-          ['Time played', mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`]].forEach(([k, v], i) => set(i, '', k, v, false));
-        bd.foot.setText('Tap to see them all');
-        return;
-      }
       if (B && (B.status === 'ready' || B.status === 'slow') && B.rows.length) {
         for (let i = 0; i < 5; i++) {
           const r = B.rows[i];
@@ -327,9 +320,10 @@
         }
         bd.foot.setText(s.board.on ? 'Tap to see it all' : 'Tap to join with a nickname');
       } else {
-        const on = B && (B.status === 'ready' || B.status === 'slow');
+        // 'slow' with no rows yet is the first look at the board still on its way (a game server waking up), not an empty board
+        const on = B && B.status === 'ready', waiting = B && (B.status === 'idle' || B.status === 'loading' || B.status === 'slow');
         set(0, '', 'Coins you earned', fmt(s.life.coins), true);
-        set(1, '', on ? 'Nobody is on it yet' : 'Works on claude.ai', '', false);
+        set(1, '', on ? 'Nobody is on it yet' : waiting ? 'Loading...' : B && B.kind === 'site' ? 'Could not load it' : 'Works on claude.ai', '', false);
         for (let i = 2; i < 5; i++) set(i, '', '', '', false);
         bd.foot.setText(on ? 'Tap to join' : 'Tap to read more');
       }
@@ -1455,6 +1449,7 @@
     updateBigFish(dt) {
       const p = this.player;
       this.bigs = this.bigs.filter(b => !b.o.eaten);
+      this.breathT = Math.max(0, (this.breathT || 0) - dt); this.payGapT = Math.max(0, (this.payGapT || 0) - dt);
       if (this.missingBig() > 0) { this.bigRespawn += dt; if (this.bigRespawn > E.bigfishRespawn) { this.bigRespawn = 0; this.syncBigFish(false); } }
       else this.bigRespawn = 0;
       for (const b of this.bigs) {
@@ -1467,6 +1462,7 @@
           if (b.fleeT > 0) speed = sp.speed * 1.6;
         } else if (sp.role === 'visitor') { speed = sp.speed; if (!speed) { this.swim(o, dt, 0, 0, 60, 0.2); continue; } }
         else if (sp.role === 'boss') { if (this.updateBoss(b, dt, dP)) continue; speed = b.speedNow; }
+        else if (sp.style === 'ambush') { if (this.updateLurker(b, dt, dP)) continue; speed = b.speedNow; }
         else { if (this.updateHunter(b, dt, dP)) continue; speed = b.speedNow; }
         const dx = b.tx - o.x, dy = b.ty - o.y, d = Math.hypot(dx, dy);
         const steer = b.state === 'chase' || b.state === 'stalk' || b.state === 'hunt' || b.state === 'feed';
@@ -1505,8 +1501,8 @@
       const bite = () => { if (this.hiding) this.missed(b, this.hiding); else this.caughtBy(b); }; // safety in numbers: it misses
       const endChase = () => {
         const chased = chaseFor - b.t;
-        b.state = 'rest'; b.cd = 5; b.speedNow = sp.speed * 1.4; this.pickBigTarget(b, p.x, p.y);
-        if (hunts && this.mode === 'play' && chased > 1) this.escape(b, this.hiding || 'swim'); // you got away
+        b.state = 'rest'; b.cd = H.rest || E.hunt.rest; b.speedNow = sp.speed * 1.4; this.pickBigTarget(b, p.x, p.y); // it swims off
+        if (hunts && this.mode === 'play' && chased > 1) { this.breathT = E.hunt.breather; this.escape(b, this.hiding || 'swim'); } // you got away
       };
       const move = () => { o.x = clamp(o.x + b.vx * dt, b.lim.x0, b.lim.x1); o.y = clamp(o.y + b.vy * dt, b.lim.y0, b.lim.y1); };
       if (b.state === 'windup') {
@@ -1569,7 +1565,7 @@
       else {
         // patrolling, or after a fish of its own. You come first: it leaves its meal to chase you.
         if (live && touching() && !this.hiding) { this.caughtBy(b); return false; } // you swam into its mouth
-        if (hunts && !safe && b.cd <= 0 && dP < (sp.sense || E.hunterSense)) {
+        if (hunts && !safe && b.cd <= 0 && dP < (sp.sense || E.hunterSense) && this.mayHunt(b)) {
           b.state = 'chase'; b.t = chaseFor; b.feed = null;
           A.sfx.warn();
           this.G.bus.emit('hunted', b.art || b.id);
@@ -1585,6 +1581,86 @@
         }
       }
       // hunters never swim into the hub: the hub runs down the middle, so they leave it sideways
+      if (this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
+      return false;
+    }
+    // may this hunter start after you? At most E.hunt.together hunters are after you at once, and after one gives
+    // up (or misses) the rest wait E.hunt.breather seconds, so a chase ends and you get a moment before the next
+    mayHunt(b) {
+      if ((this.breathT || 0) > 0) return false;
+      let n = 0;
+      for (const q of this.bigs) if (q !== b && q.spec.role === 'hunter' && q.danger && HUNTING.has(q.state)) n++;
+      return n < E.hunt.together;
+    }
+    // The goliath grouper never chases you (owner, 2026-12-29: "vs the goliath grouper does the charge thing"). It
+    // waits by the pilings, drifting slowly. Swim within lurk.sense of it and it stops, faces you and shakes for
+    // lurk.tell seconds, aimed at where you are heading; then it charges in a straight line and stops a little past
+    // that spot. Swim to the side while it shakes and it misses, and you got away; then it rests lurk.rest seconds.
+    // Its mouth catches you during the charge, or if you swim into it. Returns true when it moved itself this frame.
+    updateLurker(b, dt, dP) {
+      const p = this.player, sp = b.spec, o = b.o, L = sp.lurk, H = E.hunt;
+      const hunts = this.hunting(b), safe = this.safeNow(), live = hunts && !safe && this.mode === 'play';
+      b.danger = hunts ? 1 : 0;
+      b.cd = Math.max(0, b.cd - dt);
+      b.payCd = Math.max(0, b.payCd - dt);
+      if (b.feedT == null) b.feedT = rnd(H.feedEvery[0], H.feedEvery[1]) * 0.5;
+      const face = () => (b.state === 'lunge' ? b.face : 0) || Math.sign(o.sw.flip) || 1;
+      const touching = () => { const m = { x: o.x + face() * sp.size * 0.38, y: o.y }; return Math.hypot(m.x - p.x, m.y - p.y) < p.mv.size * 0.35 + H.mouthPad; };
+      const bite = () => { if (this.hiding) this.missed(b, this.hiding); else this.caughtBy(b); };
+      const move = () => { o.x = clamp(o.x + b.vx * dt, b.lim.x0, b.lim.x1); o.y = clamp(o.y + b.vy * dt, b.lim.y0, b.lim.y1); };
+      const rest = missed => {
+        b.state = 'rest'; b.cd = L.rest; b.speedNow = sp.speed * 0.5; this.pickBigTarget(b);
+        if (missed && hunts && this.mode === 'play') { this.breathT = H.breather; this.escape(b, this.hiding || 'swim'); } // you got away
+      };
+      if (b.state === 'windup') {
+        // the tell: it stops, faces where it will charge, and shakes
+        b.t -= dt;
+        if (!live) { rest(false); return false; } // you reached the hub, leapt out of the water or have a bubble
+        b.vx *= Math.pow(0.02, dt); b.vy *= Math.pow(0.02, dt); move();
+        this.swim(o, dt, (b.lock.x > o.x ? 1 : -1) * 30, 0, sp.chase, 0.4);
+        o.x += Math.sin(this.t * 70) * 2; o.y += Math.cos(this.t * 55) * 1;
+        this.hunterGlow(b, dt);
+        if (touching()) { bite(); return true; }
+        if (b.t <= 0) {
+          // it charges so that its MOUTH reaches the spot, facing that way all through, and stops a little past it
+          const f = Math.sign(b.lock.x - o.x) || Math.sign(o.sw.flip) || 1, tx = b.lock.x - f * sp.size * 0.38, dx = tx - o.x, dy = b.lock.y - o.y, d = Math.hypot(dx, dy) || 1;
+          b.dir = { x: dx / d, y: dy / d }; b.face = f; b.state = 'lunge'; b.t = Math.min(L.time, (d + L.overshoot) / L.speed);
+          A.sfx.whoosh();
+        }
+        return true;
+      }
+      if (b.state === 'lunge') {
+        b.t -= dt;
+        b.vx = b.dir.x * L.speed; b.vy = b.dir.y * L.speed; move();
+        this.swim(o, dt, b.face * Math.max(Math.abs(b.vx), 30), b.vy, L.speed, 0.9);
+        this.hunterGlow(b, dt);
+        if (Math.random() < dt * 30) this.trail.emitParticleAt(o.x - b.dir.x * sp.size * 0.4, o.y, 1);
+        if (live && touching()) { bite(); return true; }
+        if (b.t <= 0) { b.vx *= 0.3; b.vy *= 0.3; rest(true); } // it missed: it stops, and you got away
+        return true;
+      }
+      if (b.state === 'rest') { b.speedNow = sp.speed * 0.5; if (b.cd <= 0) b.state = 'patrol'; return false; }
+      if (b.state === 'feed') { this.feedHunter(b, dt); if (b.state !== 'feed') return false; }
+      else {
+        b.speedNow = sp.speed * 0.5; // it lurks: a slow drift by the pilings
+        b.feedT -= dt;
+        if (b.feedT <= 0) {
+          const f = this.pickFeed(b);
+          if (f) { b.state = 'feed'; b.feed = f; b.feedBig = this.bigs.find(q => q.o === f) || null; b.t = H.feedTime; }
+          else b.feedT = 3;
+        }
+      }
+      // you come first: it leaves its meal for you
+      if (live && touching() && !this.hiding) { this.caughtBy(b); return false; } // you swam into its mouth
+      if (live && b.cd <= 0 && dP < L.sense && this.mayHunt(b)) {
+        // it picks the spot you are heading for, and the tell begins
+        const lead = L.tell + dP / L.speed, lx = p.vx * lead, ly = p.vy * lead, ll = Math.hypot(lx, ly), cap = ll > 420 ? 420 / ll : 1;
+        b.lock = { x: p.x + lx * cap, y: p.y + ly * cap };
+        b.state = 'windup'; b.t = L.tell; b.feed = null; b.feedBig = null;
+        A.sfx.warn();
+        this.G.bus.emit('hunted', b.art || b.id, 'ambush');
+        return true;
+      }
       if (this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
       return false;
     }
@@ -1912,7 +1988,7 @@
     // the hunter lunges and misses: it shoots on past you, and the school flashes apart around you
     missed(b, how) {
       const p = this.player, o = b.o, a = Math.atan2(p.y - o.y, p.x - o.x);
-      b.state = 'rest'; b.cd = 5;
+      b.state = 'rest'; b.cd = 5; this.breathT = E.hunt.breather;
       b.vx = Math.cos(a) * b.spec.chase * 1.3; b.vy = Math.sin(a) * b.spec.chase * 0.5;
       b.tx = clamp(o.x + Math.cos(a) * 900, b.box.x0, b.box.x1); b.ty = clamp(o.y + 220, b.box.y0, b.box.y1);
       if (how === 'school') for (const sc of this.schools) for (const f of sc.fish) {
@@ -1947,10 +2023,11 @@
       this.G.bus.emit('caught', { by: b.id, animal: b.art || b.id, boss: b.spec.role === 'boss', lost });
     }
     // how: 'swim' (outswam it or jumped), 'school' or 'posts' (it missed you there). The same hunter pays
-    // coins at most every escapePayEvery seconds, so hiding in one spot cannot be farmed.
+    // coins at most every escapePayEvery seconds, and any escape at most every escapePayGap seconds, so hiding in
+    // one spot cannot be farmed now that many hunters go after each animal.
     escape(b, how) {
-      const coins = b.payCd > 0 ? 0 : (b.spec.escape || 0);
-      if (coins) b.payCd = E.escapePayEvery;
+      const coins = b.payCd > 0 || (this.payGapT || 0) > 0 ? 0 : (b.spec.escape || 0);
+      if (coins) { b.payCd = E.escapePayEvery; this.payGapT = E.escapePayGap; }
       ST.escaped(this.s, coins, how);
       A.sfx.escape();
       const sp = this.worldToScreen(this.player.x, this.player.y - 60);

@@ -264,14 +264,9 @@
   // in a place: the zone tag shows its name instead of the depth gauge, and there is no surface to jump from
   hud.place = function (id) { els.hud.classList.toggle('in-place', !!id); if (!id) hud.raceBar(false); };
 
-  // ---------- the next animal: who, how far, about how long, and its fun fact ----------
-  // The time is a guess from how fast you have been growing over the last two minutes of play.
-  let growLog = [], growAt = -1;
-  function growRate() {
-    if (growLog.length < 15) return 0;
-    const a = growLog[0], b = growLog[growLog.length - 1];
-    return (b.g - a.g) / Math.max(1, b.t - a.t);
-  }
+  // ---------- the next animal: who, how far (a bar, and how much of the way), and its fun fact ----------
+  // No time to get there (owner, 2026-12-29: "dont say how many minutes it will take ... you can show a progress
+  // bar but no timer to get there").
   // the side card's fact: the boss's while a boss fight is on, otherwise the next animal's
   let factId = null, bossFactId = null;
   function showFact() {
@@ -322,11 +317,7 @@
     $('#no', p).onclick = () => hud.closePanel();
     $('#yes', p).onclick = () => { hud.closePanel(); G.startCycle(); };
   };
-  function drawNext(s, pier) {
-    if (pier && pier.mode === 'play' && !G.paused && pier.t - growAt >= 1) {
-      growAt = pier.t; growLog.push({ t: pier.t, g: s.life.grow || 0 });
-      if (growLog.length > 120) growLog.shift();
-    }
+  function drawNext(s) {
     const nd = ST.nextDiscovery(s), id = nd ? nd.id : s.animal, cy = nd ? null : ST.cycleState(s);
     if (els.next.dataset.id !== id + (nd ? '' : '-all' + cy.next)) {
       els.next.dataset.id = id + (nd ? '' : '-all' + cy.next);
@@ -338,13 +329,10 @@
       factId = id; showFact();
     }
     els['next-fill'].style.width = ((nd ? nd.progress : 1) * 100).toFixed(1) + '%';
-    let when = '';
-    if (nd) {
-      const r = growRate(), secs = r > 0.005 ? nd.left / r : Infinity;
-      when = !isFinite(secs) ? 'Keep eating to grow' : secs < 60 ? 'Less than a minute' : secs > 99 * 60 ? 'Keep eating to grow' : `About ${Math.ceil(secs / 60)} min`;
-    } else when = cy.coinsOk ? 'Ready to start!' : `${fmt(cy.need - cy.coins)} more coins`;
+    const pct = nd ? Math.floor(nd.progress * 100) : 100;
+    const when = nd ? (pct < 1 ? 'Keep eating to grow' : `${pct}% of the way`) : cy.coinsOk ? 'Ready to start!' : `${fmt(cy.need - cy.coins)} more coins`;
     if (els['next-time'].textContent !== when) els['next-time'].textContent = when;
-    els.next.setAttribute('aria-label', nd ? `Next animal: ${nameOf(id)}. ${when}. ${Math.round(nd.progress * 100)} percent there` : `You are the biggest animal of this Ocean Cycle. Next: Ocean Cycle ${cy.next}. ${when}`);
+    els.next.setAttribute('aria-label', nd ? `Next animal: ${nameOf(id)}. ${pct} percent of the way there` : `You are the biggest animal of this Ocean Cycle. Next: Ocean Cycle ${cy.next}. ${when}`);
   }
 
   const isTyping = el => el && el.tagName === 'INPUT' && (el.type === 'text' || el.type === '' || !el.getAttribute('type'));
@@ -394,7 +382,6 @@
     const marks = els['depth-food'];
     marks.replaceChildren();
     let last = -1, shift = 0;
-    growLog = []; // a new animal grows at its own pace
     for (const k of ST.menu(s).filter(k => FOOD_AT[k] != null).sort((a, b) => FOOD_AT[a] - FOOD_AT[b])) {
       shift = FOOD_AT[k] - last < 0.08 ? shift + 1 : 0; last = FOOD_AT[k];
       const m = h('img', { alt: '', class: 'food-mark' });
@@ -446,7 +433,7 @@
       els['depth-you'].style.top = (d.you * 100).toFixed(1) + '%';
     }
     drawBoosts(s);
-    drawNext(s, pier);
+    drawNext(s);
     drawCycle(s);
     drawRace(pier);
     if (hud.atCove) {
@@ -608,7 +595,7 @@
       const day = G.today(), free = ST.dailyBoost(day), left = ST.dailyLeft(s, G.now());
       const hrs = Math.floor(left / 3600e3), mins = Math.ceil((left % 3600e3) / 60e3);
       box.appendChild(h('p', { class: 'note' }, !left
-        ? `The daily chest, below the ${window.GULP_BOARD.enabled ? 'leaderboard' : 'My Records sign'} under Critter Cove, has ${fmt(ST.dailyCoins(s))} Critter Coins and a free ${free.name} waiting.`
+        ? `The daily chest, below the leaderboard under Critter Cove, has ${fmt(ST.dailyCoins(s))} Critter Coins and a free ${free.name} waiting.`
         : `The daily chest fills again in ${hrs ? `${hrs} h ${mins} min` : `${mins} min`}: ${E.daily.hours} hours after you open it. Missing a day is fine: nothing is lost.`));
     }
     function drawPrices(box) {
@@ -638,7 +625,7 @@
 
   // ---------- journal ----------
   hud.openJournal = function (tab) {
-    const board = window.GULP_BOARD.enabled; // the website copy has no leaderboard, so no tab for it
+    const board = window.GULP_BOARD.enabled; // both copies have a leaderboard now (src/core/board.js)
     if (tab === 'board' && !board) tab = 'records';
     const p = open('journal', `<div class="tabs" role="tablist">
         <button role="tab" data-t="animals">Animals</button><button role="tab" data-t="records">My Records</button><button role="tab" data-t="badges">Badges</button>${board ? '<button role="tab" data-t="board">Leaderboard</button>' : ''}<button role="tab" data-t="map">Ocean Map</button></div>
@@ -720,9 +707,9 @@
     const s = G.state, B = C.BIGFISH[id], out = [], para = t => `<p class="feed">${t}</p>`;
     if (id === 'bobtail-squid') return para('<b>At the Pier:</b> lives over the sand in the Sandy Deep, food for the Bottlenose Dolphin. Squid jet backward, arms trailing.');
     if (s.found.includes(id)) return '';
-    const preyOf = k => andList(C.BIGFISH[k].hunts.map(nameOf));
+    const preyOf = k => andList(C.BIGFISH[k].hunts.map(nameOf)), orList = k => andList(C.BIGFISH[k].hunts.map(nameOf)).replace(/ and ([^,]+)$/, ' or $1');
     const hide = 'Hide in a sardine school or by the pier post: hunters have a hard time picking one fish out of a crowd, and small fish shelter among pier posts.';
-    if (id === 'goliath-grouper') out.push(`<b>At the Pier:</b> goliath groupers wait among the Deep Pilings and hunt the ${preyOf('pier-grouper')}. Real goliath groupers do live around pier pilings, bridges and wrecks, and mostly eat slow prey like crabs, and fish too. Hunting the ${preyOf('pier-grouper')} is this game's idea.`,
+    if (id === 'goliath-grouper') out.push(`<b>At the Pier:</b> goliath groupers wait among the Deep Pilings. One never chases you: when a ${orList('pier-grouper')} swims close, it shakes, then charges in a straight line and stops. Swim to the side when it shakes! Real goliath groupers do live around pier pilings, bridges and wrecks, and mostly eat slow prey like crabs, and fish too. Charging at your animals is this game's idea.`,
       `<b>In the Boss Arena:</b> the boss gulps adult mullet, then stays still while it swallows: bump its tail then, ${B.hp} times. Each hit makes it boom, and the boom pushes you back. When its red ring stops, swim to the side.`);
     if (id === 'great-white-shark') out.push(`<b>At the Pier:</b> great white sharks hunt the ${preyOf('pier-shark')} over the Sandy Deep. Great white sharks sometimes attack dolphins in the wild, but it is uncommon, and many dolphins get away with only scars.`,
       `<b>In the Boss Arena:</b> the boss feels fast swimming near it, so creep up slowly. It charges at adult bunker and glides on after: bump its tail then, ${B.hp} times. When its red ring stops, swim to the side.`);
@@ -731,7 +718,7 @@
       if (b.role !== 'hunter' || (b.art || k) !== id) continue;
       if (C.PIER_FISH.some(f => f.id === k) && k !== 'pier-grouper' && k !== 'pier-shark') {
         const small = b.hunts.some(a => E.shelter.who.includes(a));
-        out.push(`<b>At the Pier:</b> a hunter that goes after the ${preyOf(k)}, and nothing else here.${small ? ' ' + hide : ''}`);
+        out.push(`<b>At the Pier:</b> a hunter that goes after the ${preyOf(k)}. It chases you for a few seconds, then gives up and swims away.${small ? ' ' + hide : ''}`);
       }
       for (const P of C.PLACES) if ((P.hunters || {})[k]) out.push(`<b>In the ${P.name}:</b> ${P.hunters[k] > 1 ? 'they hunt' : 'it hunts'} the ${preyOf(k)}. When one shakes, turn away!`);
     }
@@ -787,8 +774,8 @@
   }
   // ---------- leaderboard (src/core/board.js keeps it in the artifact's shared database) ----------
   function drawBoard(body) {
-    const B = window.GULP_BOARD, s = G.state;
-    body.innerHTML = `<h2>Leaderboard</h2><p class="sub">Critter Coins earned by everyone who plays this copy of ${GAME}. The same board stands in the water next to Critter Cove.</p><div id="lb"><div id="lb-list"></div><div class="join" id="lb-me"></div></div>`;
+    const B = window.GULP_BOARD, s = G.state, site = B.kind === 'site';
+    body.innerHTML = `<h2>Leaderboard</h2><p class="sub">${site ? `Critter Coins earned by everyone who plays ${GAME} on the Currents and Critters website, one row for each device.` : `Critter Coins earned by everyone who plays this copy of ${GAME}.`} The same board stands in the water next to Critter Cove.</p><div id="lb"><div id="lb-list"></div><div class="join" id="lb-me"></div></div>`;
     const box = $('#lb-list', body), me = $('#lb-me', body);
     const line = (cls, text) => { const e = h('p', { class: cls }); e.textContent = text; return e; };
     let meKey = null;
@@ -816,22 +803,26 @@
         const lv = h('button', { class: 'pill' }, 'Leave the leaderboard'); lv.onclick = () => { A.sfx.tap(); B.leave(s); G.save(); drawMe(); };
         row.append(lv); me.appendChild(row);
       } else if (B.canWrite === false) {
-        me.appendChild(line('', `You can look at the leaderboard. To join it, the person who shared ${GAME} with you needs to make you a Contributor.`));
+        if (!site) me.appendChild(line('', `You can look at the leaderboard. To join it, the person who shared ${GAME} with you needs to make you a Contributor.`));
       } else {
-        me.appendChild(line('', 'Type a nickname to join the leaderboard.'));
+        me.appendChild(line('', 'Type a nickname, or tap Make one up, to join the leaderboard.'));
         editor('Join', n => { A.sfx.buy(); B.join(s, n); G.save(); drawMe(); });
       }
       if (B.note) me.appendChild(line('soon', B.note));
-      me.appendChild(line('note', `Only your nickname and your game numbers are shared. Use a nickname, not a real name. Each player's own game sends its score, so this board is for fun among the people ${GAME} is shared with, not an official ranking. You can leave it any time.`));
+      me.appendChild(line('note', site
+        ? `Only your nickname and your game numbers are shared. Use a nickname, not a real name. This device keeps your place on the board from game to game; on another device you get a row of its own. Each player's game sends its own score and the server checks it, but this board is for fun, not an official ranking. You can leave it any time.`
+        : `Only your nickname and your game numbers are shared. Use a nickname, not a real name. Each player's own game sends its score, so this board is for fun among the people ${GAME} is shared with, not an official ranking. You can leave it any time.`));
       meKey = [s.board.on, s.board.nick, B.canWrite, B.note].join('|');
     }
     function render() {
       if (!box.isConnected) { B.off(render); return; }
       box.replaceChildren();
-      if (B.status === 'unavailable' || B.status === 'idle' || B.status === 'loading' || B.status === 'error') {
+      // 'slow' with no rows yet is the first look at the board still on its way (a game server waking up), not an empty board
+      const first = B.status === 'loading' || (site && B.status === 'idle') || (B.status === 'slow' && !B.rows.length);
+      if (first || B.status === 'unavailable' || B.status === 'idle' || B.status === 'error') {
         me.replaceChildren(); meKey = null;
-        if (B.status === 'loading') box.appendChild(line('soon', 'Loading the leaderboard...'));
-        else if (B.status === 'error') box.appendChild(line('empty', 'The leaderboard could not be reached just now. Your progress is saved on this device either way.'));
+        if (first) box.appendChild(line('soon', B.status === 'slow' ? 'Still loading the leaderboard...' : 'Loading the leaderboard...'));
+        else if (B.status === 'error' || site) box.appendChild(line('empty', 'The leaderboard could not be reached just now. Your progress is saved on this device either way.'));
         else box.appendChild(line('empty', `The leaderboard works when ${GAME} is opened on claude.ai by someone who is signed in. Your own numbers are on the My Records tab.`));
         return;
       }
@@ -847,6 +838,9 @@
       });
       if (!B.rows.length) box.appendChild(line('empty', 'Nobody is on the leaderboard yet.'));
       else box.appendChild(list);
+      // on the website the board can be long: where you are when you are not in the top rows
+      if (site && s.board.on && B.rank > B.rows.length) box.appendChild(line('rank-line', `You are number ${fmt(B.rank)} of ${fmt(B.total)} players.`));
+      if (site && !B.kept) box.appendChild(line('soon', 'This leaderboard starts fresh when the game server restarts.'));
       // the name box is rebuilt only when something about it changed, and never under a player's fingers
       const key = [s.board.on, s.board.nick, B.canWrite, B.note].join('|');
       if (key !== meKey && !me.contains(document.activeElement)) drawMe();
@@ -906,7 +900,7 @@
     const s = G.state, o = s.settings;
     const p = open('settings', `<h2>Settings</h2>
       ${row('music', 'Music', 'musicVol')}${row('sfx', 'Sound effects', 'sfxVol')}
-      <label class="set"><span>Hunters and bosses<small>Each animal has one bigger fish that hunts it: barracuda hunt mullet, bonito hunt sardines, tarpon hunt bunker, a goliath grouper boss hunts the roosterfish, and a great white shark boss hunts the dolphin. Being caught only empties your belly</small></span><input type="checkbox" id="hunters" ${o.hunters !== false ? 'checked' : ''}></label>
+      <label class="set"><span>Hunters and bosses<small>Barracuda, bonito, sailfish and tarpon chase every animal but the dolphin for a few seconds, then give up. Goliath groupers wait by the pilings and charge, great white sharks hunt the roosterfish and the dolphin, and the Boss Arena has two bosses. Being caught only empties your belly</small></span><input type="checkbox" id="hunters" ${o.hunters !== false ? 'checked' : ''}></label>
       <label class="set"><span>Calm mode<small>Fewer splashes and no screen shake</small></span><input type="checkbox" id="calm" ${o.calm ? 'checked' : ''}></label>
       <p class="note">The music is the Currents and Critters theme song. ${GAME} saves on this device. There is no chat, no ads, and nothing to buy with real money. Critter Coins are play money.</p>
       <div class="row"><button class="pill gold" id="resume" data-focus>Keep playing</button><button class="pill" id="reset">Start over</button></div>`);
@@ -938,8 +932,9 @@
     if (foods.length) more.push('eats ' + andList(foods.map(k => `${foodName(k).toLowerCase()} in the ${ST.zoneAt(FOOD_AT[k]).name}`)));
     const small = ST.menu(G.state, id).filter(k => FOOD_AT[k] != null && ST.worth(G.state, k, id) < 1);
     if (small.length) more.push(`can still eat ${andList(small.map(k => foodName(k).toLowerCase()))}, which is worth less to a bigger animal`);
-    const hunter = Object.keys(C.BIGFISH).find(k => C.BIGFISH[k].role === 'hunter' && C.BIGFISH[k].hunts.includes(id));
-    if (hunter) more.push(`watch out for the ${nameOf(C.BIGFISH[hunter].art || hunter)}: it hunts the ${nameOf(id)}`);
+    // the Pier's hunters of this animal, each painting named once (2026-12-29: most of them hunt most animals)
+    const pierHunters = [...new Set(C.PIER_FISH.map(f => f.id).filter(k => C.BIGFISH[k].role === 'hunter' && C.BIGFISH[k].hunts.includes(id)).map(k => C.BIGFISH[k].art || k))];
+    if (pierHunters.length) more.push(`watch out for the ${andList(pierHunters.map(nameOf))}: ${pierHunters.length > 1 ? 'they hunt' : 'it hunts'} the ${nameOf(id)}`);
     if (ST.bossRank(id)) more.push('it can swim into the Boss Arena, where the bosses live');
     const p = open('discover', `<p class="kicker">${again ? `You grew into the ${nameOf(id)} again!` : 'You grew into a new animal!'}</p>
       <div class="hero-art pop"><img src="${art(id)}" alt="${nameOf(id)}"></div>
@@ -955,7 +950,6 @@
   // ---------- title ----------
   // The animal you are playing waits under the title; the Pier behind is a still picture until Play,
   // then the fish leaps from here into the water. The nickname is for the leaderboard: never required.
-  // The website copy has no leaderboard (src/core/board.js), so no nickname box either.
   hud.showTitle = function (hasSave, onPlay) {
     const s = G.state, a = ST.animal(s) || {}, board = window.GULP_BOARD.enabled;
     const t = h('div', { class: 'title', id: 'title' }, `

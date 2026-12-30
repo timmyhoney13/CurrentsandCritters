@@ -24,7 +24,7 @@
   <noscript><p>Learn and Dive needs JavaScript turned on.</p></noscript>
 </div>
 <script src="vendor/phaser.min.js"></script>
-<script>window.GULP_SITE = true; /* the website copy: no leaderboard (src/core/board.js) */</script>
+<script>window.GULP_SITE = { board: 'https://play.currentsandcritters.com/api/learn-and-dive' }; /* the website copy: its leaderboard is on the game server (src/core/board.js) */</script>
 <script src="src/data/config.js"></script>
 <script src="src/data/roster.js"></script>
 <script src="src/data/facts.js"></script>

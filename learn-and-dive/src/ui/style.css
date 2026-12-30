@@ -295,6 +295,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .board .nick{font-size:18px;font-weight:900}
 .board .score{display:flex;align-items:center;gap:6px;font-size:20px;font-weight:900}
 .board .score img{width:26px}
+.rank-line{margin:10px 4px 0;font-size:17px;font-weight:900;color:var(--ink,#15325c)}
 .join{margin-top:16px;background:var(--card);border:3px dashed var(--line);border-radius:18px;padding:12px 16px}
 .join p{margin:0}
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 56px 18px 0}

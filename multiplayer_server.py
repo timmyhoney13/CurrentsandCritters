@@ -54,6 +54,7 @@ import account_email
 import partner_contact
 import plush_vote
 import plush_reserve
+import learn_and_dive_board
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -16318,6 +16319,12 @@ class MultiplayerHandler(SimpleHTTPRequestHandler):
         if plush_vote.handle_get(self, parsed):
             return
 
+        # Learn and Dive's leaderboard (/api/learn-and-dive/board), for the
+        # website copy of the kids' game. Public: nicknames, animals and coins
+        # earned, nothing else. One row per device, no accounts.
+        if learn_and_dive_board.handle_get(self, parsed):
+            return
+
         # The plush reservation form's status (/api/plush/reserve). Public: the
         # pre-order page on both websites calls it on load, which also wakes a
         # sleeping server before anybody presses Reserve.
@@ -16916,6 +16923,10 @@ class MultiplayerHandler(SimpleHTTPRequestHandler):
             return
 
         if plush_vote.handle_post(self, parsed, body):
+            return
+
+        # Learn and Dive's leaderboard: a device's score, or leaving the board.
+        if learn_and_dive_board.handle_post(self, parsed, body):
             return
 
         # The email on a username-and-password account: link it, and the
@@ -18445,6 +18456,12 @@ def main() -> None:
           f"{len(plush_reserve.PRODUCT_IDS)} plushies at "
           f"{', '.join(plush_reserve.money(c) for c in plush_reserve.PRICE_CENTS.values())}, "
           f"free shipping from {plush_reserve.FREE_SHIPPING_MIN}")
+    # Learn and Dive's leaderboard: one Firestore document, read when the
+    # first player asks and written back at most every 45 seconds, and once
+    # more on SIGTERM (it saves, then hands the signal on unchanged).
+    learn_and_dive_board.init(get_firestore=_get_firestore)
+    print(f"[dive] Learn and Dive leaderboard ON, "
+          f"{'kept in Firestore' if learn_and_dive_board.kept() else 'memory only (no Firestore): it starts empty after a restart'}")
     if plush_vote.enabled():
         print(f"[plush] plushy poll ON: {len(plush_vote.SLUGS)} critters on the ballot, "
               f"up to {plush_vote.MAX_PICKS} picks each, "
