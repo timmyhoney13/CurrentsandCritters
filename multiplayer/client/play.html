@@ -4,23 +4,65 @@
 <meta charset="utf-8"/>
 <title>Play - Currents and Critters</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
-<meta name="description" content="Pick a game: Learn and Dive, the Currents and Critters video game for ages 6 and up, or the Currents and Critters card game for ages 10 and up. Both are free to play online."/>
+<meta name="description" content="Pick a game: Learn and Dive, the Currents and Critters video game for ages 8 and up, or the Currents and Critters card game for ages 14 and up. Both are free to play online."/>
 <link rel="canonical" href="https://currentsandcritters.com/play"/>
-<link rel="icon" href="/assets/logo-icon.svg"/>
+<script>
+  /* The front door of play.currentsandcritters.com. That address used to open the card game itself; it opens this
+     page now, and the card game is /?game=cards. The server already sends every card game link that carries a query
+     (a room, a seat, a tournament, Discord or a sign-in coming back) straight to the game, so the only visits to a
+     bare "/" that still mean the card game are the four below, and they go on to it before anything is drawn:
+       1. the installed card game app, whose manifest starts at "/";
+       2. a refresh, Back or Forward onto a page the card game left at "/" (it clears a finished game from the address
+          that way). This page marks its own history entry (ccChooser), so refreshing the chooser keeps the chooser;
+       3. an address with a #part, which only the card game ever used here;
+       4. a Google sign-in on its way back to the card game (Firebase's pendingRedirect key, kept for this tab).
+     The website copy, currentsandcritters.com/play, was never the card game, so none of this runs there. */
+  (function () {
+    if (location.pathname !== "/") return;
+    var go = false;
+    try { go = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; } catch (_) {}
+    try {
+      var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+      var type = nav ? nav.type : ["navigate", "reload", "back_forward"][(performance.navigation || {}).type] || "navigate";
+      var ours = !!(history.state && history.state.ccChooser);
+      if ((type === "reload" || type === "back_forward") && !ours) go = true;
+    } catch (_) {}
+    try { if (location.hash.length > 1) go = true; } catch (_) {}
+    try {
+      for (var i = 0; !go && i < sessionStorage.length; i++) {
+        if (String(sessionStorage.key(i)).indexOf("firebase:pendingRedirect") === 0) go = true;
+      }
+    } catch (_) {}
+    if (go) {
+      // hidden while the card game loads, so the chooser never flashes; shown again if that somehow never happens
+      document.documentElement.style.visibility = "hidden";
+      setTimeout(function () { document.documentElement.style.visibility = ""; }, 6000);
+      location.replace("/?game=cards" + location.hash);
+      return;
+    }
+    try { history.replaceState({ ccChooser: 1 }, ""); } catch (_) {}
+  })();
+</script>
+<link rel="icon" href="https://currentsandcritters.com/assets/logo-icon.svg"/>
 <meta name="theme-color" content="#bcdde6"/>
 <meta property="og:type" content="website"/>
 <meta property="og:site_name" content="Currents and Critters"/>
 <meta property="og:title" content="Play Currents and Critters"/>
-<meta property="og:description" content="Learn and Dive, the video game for ages 6 and up, or the card game for ages 10 and up. Free to play online."/>
+<meta property="og:description" content="Learn and Dive, the video game for ages 8 and up, or the card game for ages 14 and up. Free to play online."/>
 <meta property="og:url" content="https://currentsandcritters.com/play"/>
+<link rel="preconnect" href="https://currentsandcritters.com"/>
+<link rel="preconnect" href="https://play.currentsandcritters.com"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@800;900&family=Nunito:wght@700;800;900&display=swap"/>
 <!--
-  /play: the door to both games. Left, Learn and Dive (the video game, /learn-and-dive/, ages 6+). Right, the card
-  game (play.currentsandcritters.com, ages 10+). Each half is one big link. The line between them lights up in the
-  colour of the game the pointer (or keyboard focus, or a finger) is on: sea cyan for Learn and Dive, card gold for
-  the card game. Under 900px wide the halves stack and the line runs across.
+  The door to both games, served at two addresses from this one file: currentsandcritters.com/play (the website,
+  by the rewrite in vercel.json) and play.currentsandcritters.com/ (the game server's front door, see
+  _front_door_wants_chooser in multiplayer_server.py). Every address in it is therefore written out in full.
+  Left, Learn and Dive (the video game, currentsandcritters.com/learn-and-dive/, ages 8+). Right, the card game
+  (play.currentsandcritters.com/?game=cards, ages 14+). Each half is one big link. The line between them lights up in
+  the colour of the game the pointer (or keyboard focus, or a finger) is on: sea cyan for Learn and Dive, card gold
+  for the card game. Under 900px wide the halves stack and the line runs across.
 
   The look is the games' own (their --cr-* reef tokens, Cinzel and Nunito), so this page feels like the first
   screen of the game you pick. Real art only: the Kelp Garden painting and the five animals you grow through in
@@ -190,20 +232,20 @@
 <main class="split" id="split">
   <h1 class="sr">Pick a game to play</h1>
 
-  <a class="door dive" data-side="dive" href="/learn-and-dive/" aria-label="Play Learn and Dive, the Currents and Critters video game, ages 6 and up" aria-describedby="dive-pitch dive-fine">
-    <img class="scene" src="/learn-and-dive/art/world/kelp-garden.webp" alt="" decoding="async" fetchpriority="high"/>
+  <a class="door dive" data-side="dive" href="https://currentsandcritters.com/learn-and-dive/" aria-label="Play Learn and Dive, the Currents and Critters video game, ages 8 and up" aria-describedby="dive-pitch dive-fine">
+    <img class="scene" src="https://currentsandcritters.com/learn-and-dive/art/world/kelp-garden.webp" alt="" decoding="async" fetchpriority="high"/>
     <div class="art" aria-hidden="true">
       <!-- the five animals you grow through at the Pier, smallest to biggest, all swimming the same way -->
       <ol class="chain">
-        <li class="flip"><img src="/learn-and-dive/art/animals/mullet.webp" alt=""/></li>
-        <li><img src="/learn-and-dive/art/animals/sardine.webp" alt=""/></li>
-        <li><img src="/learn-and-dive/art/animals/bunker.webp" alt=""/></li>
-        <li class="flip"><img src="/learn-and-dive/art/animals/roosterfish.webp" alt=""/></li>
-        <li class="flip"><img src="/learn-and-dive/art/animals/bottlenose-dolphin.webp" alt=""/></li>
+        <li class="flip"><img src="https://currentsandcritters.com/learn-and-dive/art/animals/mullet.webp" alt=""/></li>
+        <li><img src="https://currentsandcritters.com/learn-and-dive/art/animals/sardine.webp" alt=""/></li>
+        <li><img src="https://currentsandcritters.com/learn-and-dive/art/animals/bunker.webp" alt=""/></li>
+        <li class="flip"><img src="https://currentsandcritters.com/learn-and-dive/art/animals/roosterfish.webp" alt=""/></li>
+        <li class="flip"><img src="https://currentsandcritters.com/learn-and-dive/art/animals/bottlenose-dolphin.webp" alt=""/></li>
       </ol>
     </div>
     <div class="info">
-      <p class="age">Ages 6+</p>
+      <p class="age">Ages 8+</p>
       <h2 class="name">Learn <span>and</span> Dive</h2>
       <p class="kind">The Currents and Critters video game</p>
       <p class="pitch" id="dive-pitch">Start as a tiny mullet under the pier. Gulp plankton, hide from hunters and grow into bigger and bigger sea animals, each with a real fun fact.</p>
@@ -216,17 +258,17 @@
     <span class="line"></span>
   </div>
 
-  <a class="door cards" data-side="cards" href="https://play.currentsandcritters.com/" aria-label="Play the Currents and Critters card game, ages 10 and up" aria-describedby="cards-pitch cards-fine">
-    <img class="scene" src="/multiplayer/client/game-bg.webp" alt="" decoding="async"/>
+  <a class="door cards" data-side="cards" href="https://play.currentsandcritters.com/?game=cards" aria-label="Play the Currents and Critters card game, ages 14 and up" aria-describedby="cards-pitch cards-fine">
+    <img class="scene" src="https://currentsandcritters.com/multiplayer/client/game-bg.webp" alt="" decoding="async"/>
     <div class="art" aria-hidden="true">
       <div class="fan">
-        <img src="/assets/cards/horizontal_05.png" alt="" width="360" height="504"/>
-        <img src="/assets/cards/ocean_coral_reef.png" alt="" width="882" height="1256"/>
-        <img src="/assets/cards/vertical_07.png" alt="" width="360" height="504"/>
+        <img src="https://currentsandcritters.com/assets/cards/horizontal_05.png" alt="" width="360" height="504"/>
+        <img src="https://currentsandcritters.com/assets/cards/ocean_coral_reef.png" alt="" width="882" height="1256"/>
+        <img src="https://currentsandcritters.com/assets/cards/vertical_07.png" alt="" width="360" height="504"/>
       </div>
     </div>
     <div class="info">
-      <p class="age">Ages 10+</p>
+      <p class="age">Ages 14+</p>
       <h2 class="name">Currents <span>and</span> Critters</h2>
       <p class="kind">The card game</p>
       <p class="pitch" id="cards-pitch">Build ocean ecosystems from real sea critters, chain their powers into big combos, and outscore your friends before the End Game card surfaces.</p>
@@ -235,9 +277,21 @@
     </div>
   </a>
 
-  <a class="home" href="/" aria-label="Currents and Critters home page"><img src="/assets/logo-icon.svg" alt=""/><b>Currents and Critters</b></a>
+  <a class="home" href="https://currentsandcritters.com/" aria-label="Currents and Critters home page"><img src="https://currentsandcritters.com/assets/logo-icon.svg" alt=""/><b>Currents and Critters</b></a>
 </main>
 <script>
+  /* Where the card game is, from here. As the game server's own front door (path "/"), the card door stays on this
+     server, so a game server run anywhere else (on a laptop, say) opens its own card game. On the website the
+     game server may be asleep (it sleeps when nobody plays), so it is woken now: by the time a card game player has
+     read the panel and clicked, it is up. */
+  (function () {
+    if (location.pathname === "/") {
+      document.querySelector('.door.cards').href = location.origin + "/?game=cards";
+    } else if (/(^|\.)currentsandcritters\.com$/.test(location.hostname)) {
+      try { fetch("https://play.currentsandcritters.com/api/public-links", { mode: "no-cors", cache: "no-store" }).catch(function () {}); } catch (_) {}
+    }
+  })();
+
   /* Lights the line in the colour of the game being pointed at, focused or touched. */
   (function () {
     var split = document.getElementById('split');

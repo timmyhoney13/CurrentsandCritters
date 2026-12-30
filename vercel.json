@@ -64,7 +64,7 @@
   "redirects": [
     {
       "source": "/game",
-      "destination": "https://play.currentsandcritters.com/",
+      "destination": "https://play.currentsandcritters.com/?game=cards",
       "permanent": false
     },
     {
@@ -99,7 +99,7 @@
     },
     {
       "source": "/preview",
-      "destination": "https://play.currentsandcritters.com/",
+      "destination": "https://play.currentsandcritters.com/?game=cards",
       "permanent": false
     },
     {
@@ -115,7 +115,7 @@
     },
     {
       "source": "/play",
-      "destination": "/play.html"
+      "destination": "/multiplayer/client/play.html"
     },
     {
       "source": "/learn-and-dive",

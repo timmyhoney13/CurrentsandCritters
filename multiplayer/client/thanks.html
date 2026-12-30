@@ -75,7 +75,7 @@
          the exact page the player left (see cc_stripe_return), so someone who
          bought from inside the dedicated game window goes back INTO that window
          rather than re-launching a second one. Falls back to "/". -->
-    <a class="btn btn-lg" id="backBtn" href="/">← Back to the game</a>
+    <a class="btn btn-lg" id="backBtn" href="/?game=cards">← Back to the game</a>
 
     <div class="links">
       <a href="/supporter-wall">View the Supporter Reef Wall</a>
@@ -109,7 +109,8 @@
       // open redirect.
       var u = saved.url;
       if(u.charAt(0) !== "/" || u.charAt(1) === "/") return null;
-      return u;
+      // A bare "/" is the page that picks a game now; the buyer came from the card game.
+      return u === "/" ? "/?game=cards" : u;
     } catch(_){ return null; }
   }
 

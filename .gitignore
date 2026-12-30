@@ -1156,11 +1156,13 @@ multiplayer/client/_consent_*.html
 # buttons in reach, in every engine. Test-only, no Dockerfile COPY.
 !test_unlock_popup_fits.js
 
-# /play splits the screen between the two games: play.html, served at the clean /play by the rewrite in
-# vercel.json. Its left half opens Learn and Dive, the video game, from learn-and-dive/, which is written by
-# tools/copy-to-site.js in the Learn and Dive project (cc-gulp): never edit that folder by hand. The deny-all at
-# the top of this file keeps all three out of every deploy without these lines. Test-only: test_play_chooser.js.
-!play.html
+# /play splits the screen between the two games: multiplayer/client/play.html (allowed with the rest of that
+# folder above), served at the website's clean /play by the rewrite in vercel.json and as the game server's front
+# door, play.currentsandcritters.com/. Its left half opens Learn and Dive, the video game, from learn-and-dive/,
+# which is written by tools/copy-to-site.js in the Learn and Dive project (cc-gulp): never edit that folder by
+# hand. The deny-all at the top of this file keeps the folder out of every deploy without these lines.
+# Test-only: test_play_chooser.js (the page, in Chrome) and test_play_front_door.py (the server's routing).
 !learn-and-dive/
 !learn-and-dive/**
 !test_play_chooser.js
+!test_play_front_door.py

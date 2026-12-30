@@ -166,7 +166,7 @@ const SCENARIOS = {
     ok(over.length === 0, "nothing on the page runs off the side: " + over.slice(0, 3).map(function (e) { return e.className; }));
     ok(document.documentElement.scrollWidth <= VW + 1, "the page does not scroll sideways");
     var cta = panel.querySelector(".rd-cta");
-    ok(cta && cta.href === "https://play.currentsandcritters.com/", "the button goes to the game");
+    ok(cta && cta.href === "https://play.currentsandcritters.com/?game=cards", "the button goes to the card game, where codes are redeemed");
   `,
 };
 /* ══════════════════════════════════════════════════════════════════════

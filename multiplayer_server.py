@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse
 
 # Force non-interactive payment/discard behavior for human seats in run_match.
 os.environ.setdefault("FISH_WEB_CONTROL", "1")
@@ -59,6 +59,10 @@ import plush_reserve
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CLIENT_INDEX_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "index.html")
 CLIENT_PREVIEW_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "preview.html")
+# The page that picks between the two games, Learn and Dive and the card game.
+# The same file is the website's /play (see vercel.json) and this server's
+# front door (see _front_door_wants_chooser).
+CHOOSER_HTML_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "play.html")
 WEBSITE_INDEX_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "website.html")
 RULES_INDEX_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "rules.html")
 ABOUT_INDEX_PATH = os.path.join(BASE_DIR, "multiplayer", "client", "about.html")
@@ -14940,6 +14944,34 @@ class StableThreadingHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+# Tags that ad, social and mail links add on the way in. They say where a
+# visitor came from, never which game they want, so a front door visit that
+# carries only these still gets the game chooser.
+_FRONT_DOOR_TRACKING_KEYS = frozenset({
+    "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "ttclid",
+    "twclid", "li_fat_id", "igshid", "igsh", "mc_cid", "mc_eid", "yclid",
+    "_ga", "_gl", "ref", "source",
+})
+
+
+def _front_door_wants_chooser(query: str) -> bool:
+    """Does a GET of "/" with this query string get the game chooser?
+
+    The front door, play.currentsandcritters.com/, picks between the two
+    games (CHOOSER_HTML_PATH). Any other query means the card game:
+    the chooser's own card link is /?game=cards, and every address the card
+    game makes for itself carries a query (a room, a seat, a tournament,
+    Discord or a sign-in coming back, the game window), so all of those keep
+    opening the card game exactly as before. Only a bare "/", or one with
+    tracking tags alone, is a visitor at the door.
+    """
+    for key, _value in parse_qsl(query or "", keep_blank_values=True):
+        key = key.strip().lower()
+        if not (key.startswith("utm_") or key in _FRONT_DOOR_TRACKING_KEYS):
+            return False
+    return True
+
+
 class MultiplayerHandler(SimpleHTTPRequestHandler):
     server_version = "FishMultiplayer/1.0"
 
@@ -16130,7 +16162,14 @@ class MultiplayerHandler(SimpleHTTPRequestHandler):
             return
 
         if len(parts) == 1 and parts[0] in {"game", "preview"}:
-            self._send_preview_html()
+            # The card game's old addresses. preview.html rewrites them to the
+            # bare "/", which is the game chooser now, so they go to the card
+            # game here instead, keeping any query they carry.
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/?game=cards" + ("&" + parsed.query if parsed.query else ""))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
 
         if len(parts) == 2 and parts[0] in {"preview"}:
@@ -16215,7 +16254,12 @@ class MultiplayerHandler(SimpleHTTPRequestHandler):
             return
 
         if parsed.path == "/":
-            self._send_preview_html()
+            # A visitor at the front door picks a game; a link with a query
+            # is the card game (see _front_door_wants_chooser).
+            if _front_door_wants_chooser(parsed.query):
+                self._send_html_file(CHOOSER_HTML_PATH, "game chooser")
+            else:
+                self._send_preview_html()
             return
 
         # Public Supporter Reef Wall data: approved + visible records only,

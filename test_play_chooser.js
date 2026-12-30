@@ -1,27 +1,41 @@
 #!/usr/bin/env node
-/* /play: the screen split between the two games, and the video game it opens.
+/* The page that picks a game, at both of its addresses, and the video game it opens.
  *
- * Run:  node test_play_chooser.js        (the browser half needs Google Chrome; without it that half is skipped)
+ * Run:  node test_play_chooser.js        (the browser half needs Google Chrome and python3; without Chrome it is skipped)
  *
- * play.html is one page with two doors. The left half is Learn and Dive, the Currents and Critters video game
- * (ages 6+), played from learn-and-dive/ on this site. The right half is the card game (ages 10+) at
- * play.currentsandcritters.com. A line runs between them and lights up in the colour of the game the mouse, the
- * keyboard focus or a finger is on: sea cyan for Learn and Dive, card gold for the card game.
+ * multiplayer/client/play.html is one page with two doors. The left half is Learn and Dive, the Currents and Critters
+ * video game (ages 8+), played from learn-and-dive/ on the website. The right half is the card game (ages 14+),
+ * play.currentsandcritters.com/?game=cards. A line runs between them and lights up in the colour of the game the
+ * mouse, the keyboard focus or a finger is on: sea cyan for Learn and Dive, card gold for the card game.
+ *
+ * The page has two addresses. The website serves it at currentsandcritters.com/play (a rewrite in vercel.json), and
+ * the game server serves it as its front door, play.currentsandcritters.com/ (a bare "/" only: any query is the card
+ * game, see _front_door_wants_chooser in multiplayer_server.py and test_play_front_door.py). Every Play button on the
+ * website goes to /play.
  *
  * What goes wrong quietly, and so is checked here:
  *
- *   1. THE CLEAN URL. /play reaches play.html only through a rewrite in vercel.json, and the deny-all at the top
- *      of .gitignore keeps any new root page, and the whole learn-and-dive folder, out of every deploy unless they
- *      are allowlisted. Either one missing and the link is a 404 while the files look finished here.
- *   2. THE WRONG DOOR, or the wrong age on it.
- *   3. A HALF THAT DOES NOT FIT: a title running out of its panel ("Currents and Critters" in Cinzel is twelve times
+ *   1. THE ROUTES. /play reaches the page only through a rewrite in vercel.json, and the deny-all at the top of
+ *      .gitignore keeps the learn-and-dive folder out of every deploy unless it is allowlisted. Either one missing and
+ *      the link is a 404 while the files look finished here.
+ *   2. THE WRONG DOOR, or the wrong age on it, or a Play button on the website that skips the chooser.
+ *   3. A CARD GAME PLAYER LEFT AT THE DOOR. The card game clears a finished game from its address back to a bare
+ *      "/", which is the chooser now: a refresh there, Back onto it, the installed card game app (its manifest starts
+ *      at "/"), an old #link and a Google sign-in coming back must all still land in the card game. A visitor, and a
+ *      refresh of the chooser itself, must still get the chooser.
+ *   4. A HALF THAT DOES NOT FIT: a title running out of its panel ("Currents and Critters" in Cinzel is twelve times
  *      its font size wide), a panel below the bottom of a laptop screen, a page scrolling sideways on a phone.
- *   4. THE LINE NOT LIGHTING, or lighting the wrong colour, or staying lit after the mouse has gone.
- *   5. THE GAME NOT STARTING from the website copy. learn-and-dive/ is written by tools/copy-to-site.js in the
+ *   5. THE LINE NOT LIGHTING, or lighting the wrong colour, or staying lit after the mouse has gone.
+ *   6. THE GAME NOT STARTING from the website copy. learn-and-dive/ is written by tools/copy-to-site.js in the
  *      Learn and Dive project: it must boot on its own copy of Phaser (a hung cdnjs request has held the page
  *      blank before), with no leaderboard (there is no shared database on the website, so no nickname box), and
  *      fetch nothing from claude.ai or cdnjs.
- *   6. Player-facing text with an em dash or an emoji in it (the site has neither).
+ *   7. Player-facing text with an em dash or an emoji in it (the site has neither).
+ *
+ * In Chrome, nothing reaches the live sites. Every request is answered here: currentsandcritters.com from this
+ * repository, the way vercel.json serves it; play.currentsandcritters.com by the real game server
+ * (multiplayer_server.py, started for the test), except the card game's own scripts and styles, which are answered
+ * empty so the card game never starts and never talks to anything; Google Fonts from Google. Anything else is refused.
  */
 "use strict";
 
@@ -32,11 +46,17 @@ const http = require("http");
 const { spawn } = require("child_process");
 
 const ROOT = __dirname;
-const PAGE = fs.readFileSync(path.join(ROOT, "play.html"), "utf8");
+const PAGE_FILE = "multiplayer/client/play.html";
+const PAGE = fs.readFileSync(path.join(ROOT, PAGE_FILE), "utf8");
 const GAME_DIR = path.join(ROOT, "learn-and-dive");
 const VERCEL = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
 const GITIGNORE = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
 const VERCELIGNORE = fs.readFileSync(path.join(ROOT, ".vercelignore"), "utf8");
+const read = f => fs.readFileSync(path.join(ROOT, f), "utf8");
+
+const SITE = "https://currentsandcritters.com";
+const DOOR = "https://play.currentsandcritters.com";
+const CARD_LINK = DOOR + "/?game=cards";
 
 let pass = 0;
 const failures = [];
@@ -48,28 +68,32 @@ function section(t) { console.log("\n" + t); }
    ══════════════════════════════════════════════════════════════════════ */
 section("Routes and files");
 const rw = VERCEL.rewrites || [], rd = VERCEL.redirects || [];
-ok(rw.some(r => r.source === "/play" && r.destination === "/play.html"), "vercel.json rewrites /play to /play.html");
+ok(rw.some(r => r.source === "/play" && r.destination === "/" + PAGE_FILE), "vercel.json rewrites /play to " + PAGE_FILE);
 ok(rw.some(r => r.source === "/learn-and-dive" && r.destination === "/learn-and-dive/index.html"),
   "vercel.json serves /learn-and-dive without its last slash too");
 // redirects run before rewrites: nothing may catch the bare /play first (the room links are /play/<room>)
 ok(!rd.some(r => r.source === "/play" || r.source === "/play/" || r.source === "/play/:path*" || r.source === "/learn-and-dive"),
   "no redirect takes /play or /learn-and-dive somewhere else first");
+for (const old of ["/game", "/preview"])
+  ok(rd.some(r => r.source === old && r.destination === CARD_LINK), `the card game's old address ${old} still goes to the card game`);
 const allow = l => GITIGNORE.split("\n").map(s => s.trim()).includes(l);
-ok(allow("!play.html"), ".gitignore allowlists play.html");
+ok(allow("!multiplayer/client/**"), ".gitignore allows the folder the page lives in");
+ok(!allow("!play.html"), "the old copy at the top of the site is no longer allowed, so only one page can ship");
 ok(allow("!learn-and-dive/") && allow("!learn-and-dive/**"), ".gitignore allowlists the learn-and-dive folder and everything in it");
-ok(allow("!test_play_chooser.js"), ".gitignore allowlists this test");
+ok(allow("!test_play_chooser.js") && allow("!test_play_front_door.py"), ".gitignore allowlists this test and the server's");
 // .vercelignore drops *.json, *.md, *.txt: the game must not need any of those to run
 const gameFiles = [];
 (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else gameFiles.push(path.relative(GAME_DIR, f)); } })(GAME_DIR);
 ok(gameFiles.length > 50, `learn-and-dive holds the game (${gameFiles.length} files)`);
 ok(!gameFiles.some(f => /\.(json|md|txt|py)$/.test(f)), "no file of the game is one that .vercelignore leaves out of the deploy");
-ok(!/^learn-and-dive/m.test(VERCELIGNORE), ".vercelignore does not leave the game out");
+ok(!/^learn-and-dive/m.test(VERCELIGNORE) && !/^multiplayer/m.test(VERCELIGNORE), ".vercelignore leaves out neither the game nor the page");
 
 const GAME_HTML = fs.readFileSync(path.join(GAME_DIR, "index.html"), "utf8");
 ok(/<base href="\/learn-and-dive\/">/.test(GAME_HTML), "the game page resolves its files from /learn-and-dive/ (base href)");
 ok(/window\.GULP_SITE = true/.test(GAME_HTML), "the game page says it is the website copy (window.GULP_SITE)");
 ok(/<script src="vendor\/phaser\.min\.js"><\/script>/.test(GAME_HTML) && !/cdnjs/.test(GAME_HTML), "the game loads its own Phaser, not cdnjs");
 ok(!/claude:search/.test(GAME_HTML), "the claude.ai search note is not on the website copy");
+ok(/kids 8 and up/.test(GAME_HTML), "the game's own description says 8 and up");
 ok(/^\/\*! Phaser 3\.80\.1[\s\S]{0,400}MIT License/.test(fs.readFileSync(path.join(GAME_DIR, "vendor/phaser.min.js"), "utf8").slice(0, 600)),
   "the website's phaser.min.js carries Phaser's MIT notice");
 for (const src of (GAME_HTML.match(/<script src="([^"]+)"/g) || []).map(s => s.slice(13, -1)))
@@ -78,21 +102,52 @@ for (const src of (GAME_HTML.match(/<script src="([^"]+)"/g) || []).map(s => s.s
 section("The two doors");
 const door = side => (PAGE.match(new RegExp(`<a class="door ${side}"[\\s\\S]*?</a>`)) || [""])[0];
 const dive = door("dive"), cards = door("cards");
-ok(/href="\/learn-and-dive\/"/.test(dive), "the left door opens Learn and Dive at /learn-and-dive/");
-ok(/href="https:\/\/play\.currentsandcritters\.com\/"/.test(cards), "the right door opens the card game at play.currentsandcritters.com");
+ok(dive.includes(`href="${SITE}/learn-and-dive/"`), "the left door opens Learn and Dive at currentsandcritters.com/learn-and-dive/");
+ok(cards.includes(`href="${CARD_LINK}"`), "the right door opens the card game at play.currentsandcritters.com/?game=cards");
 ok(PAGE.indexOf('class="door dive"') < PAGE.indexOf('class="door cards"'), "Learn and Dive comes first (left on a wide screen, on top on a phone)");
-ok(/>Ages 6\+</.test(dive) && /ages 6 and up/.test(dive), "Learn and Dive says ages 6+");
-ok(/>Ages 10\+</.test(cards) && /ages 10 and up/.test(cards), "the card game says ages 10+");
+ok(/>Ages 8\+</.test(dive) && /ages 8 and up/.test(dive), "Learn and Dive says ages 8+");
+ok(/>Ages 14\+</.test(cards) && /ages 14 and up/.test(cards), "the card game says ages 14+");
+ok(!/\b(6|10) and up\b|Ages (6|10)\+/.test(PAGE), "no old age is left anywhere on the page, its descriptions included");
 ok(/Learn <span>and<\/span> Dive/.test(dive) && /The Currents and Critters video game/.test(dive), "the left half is named Learn and Dive, the Currents and Critters video game");
 ok(/Currents <span>and<\/span> Critters/.test(cards) && /The card game/.test(cards), "the right half is named Currents and Critters, the card game");
 for (const [name, html] of [["Learn and Dive", dive], ["the card game", cards]]) {
   const pitch = ((html.match(/<p class="pitch"[^>]*>([\s\S]*?)<\/p>/) || [])[1] || "").trim();
   ok(pitch.length > 60 && pitch.length < 200, `${name} has a short description under it (${pitch.length} characters)`);
 }
-// every local picture the page shows is in the repo (and so in the deploy)
-const locals = [...PAGE.matchAll(/(?:src|href)="(\/[^"#?]+)"/g)].map(m => m[1]).filter(u => /\.(webp|png|svg|jpg)$/.test(u));
-ok(locals.length >= 9, `the page shows ${locals.length} pictures from the site`);
-for (const u of locals) ok(fs.existsSync(path.join(ROOT, decodeURIComponent(u))), "on disk: " + u);
+// the page is served from two hosts, so every address in it is written out in full
+ok(![...PAGE.matchAll(/(?:src|href)="(\/[^"]*)"/g)].length, "every address in the page is written out in full (it is served from two hosts)");
+// every picture the page shows is in the repo (and so in the website's deploy)
+const pictures = [...PAGE.matchAll(/(?:src|href)="https:\/\/currentsandcritters\.com(\/[^"#?]+)"/g)].map(m => m[1]).filter(u => /\.(webp|png|svg|jpg)$/.test(u));
+ok(pictures.length >= 10, `the page shows ${pictures.length} pictures from the website`);
+for (const u of pictures) ok(fs.existsSync(path.join(ROOT, decodeURIComponent(u))), "on disk: " + u);
+
+section("Every Play button on the website opens the chooser");
+for (const f of ["index.html", "launch.html", "preorder.html"]) {
+  const html = read(f);
+  ok(!html.includes('href="https://play.currentsandcritters.com/"'), `${f}: no link skips the chooser for the bare game server`);
+  const plays = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>\s*(?:▶\s*)?(Play[^<]*)</g)].map(m => [m[1], m[2].trim()]);
+  ok(plays.length > 0 && plays.every(([href]) => href === "/play"), `${f}: its Play buttons go to /play (${plays.map(p => p[1] + " -> " + p[0]).join("; ")})`);
+}
+// every page of both sites: a link to the bare game server is a Play button that skips the website's own chooser
+// (and waits for a game server that may be asleep, when Learn and Dive needs no game server at all)
+let tracked = null;   // only what the repository holds: a stray local file is not part of either site
+try { tracked = new Set(require("child_process").execFileSync("git", ["ls-files", "*.html"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean)); } catch (_) {}
+const sitePages = fs.readdirSync(ROOT).filter(f => f.endsWith(".html")).concat(
+  fs.readdirSync(path.join(ROOT, "multiplayer/client")).filter(f => f.endsWith(".html") && !f.startsWith("_")).map(f => "multiplayer/client/" + f))
+  .filter(f => !tracked || tracked.has(f));
+const bare = sitePages.filter(f => read(f).includes('href="https://play.currentsandcritters.com/"'));
+ok(!bare.length, `no page of the site links the bare game server (${sitePages.length} pages)` + (bare.length ? ": " + bare.join(", ") : ""));
+const legalPlays = ["legal", "cookies", "accessibility", "copyright", "refunds", "terms", "community-guidelines", "privacy", "rules", "about", "leaderboard"]
+  .map(n => [n, (read(`multiplayer/client/${n}.html`).match(/href="https:\/\/currentsandcritters\.com\/play"/g) || []).length]);
+ok(legalPlays.every(([, n]) => n >= 1), "the Play buttons of the legal, rules, about and leaderboard pages open the website's chooser (" + legalPlays.map(([p, n]) => p + " " + n).join(", ") + ")");
+const home = read("index.html");
+ok((home.match(/href="https:\/\/play\.currentsandcritters\.com\/\?game=cards"/g) || []).length === 2,
+  "index.html: the two code redemption links go straight to the card game, where codes are redeemed");
+ok(read("launch.html").includes(`<a href="${CARD_LINK}">Open the game →</a>`), "launch.html: Open the game, under the card game's own panel, opens the card game");
+ok(!/Ages 12\+/.test(home) && /Ages 14\+/.test(home), "index.html: the card game is 14+ everywhere on the home page");
+ok(!/Ages 12\+/.test(read("multiplayer/client/rules.html")), "rules.html: the card game is not 12+ any more");
+for (const f of ["multiplayer/client/claim-rewards.html", "multiplayer/client/supporter-wall.html"])
+  ok(read(f).includes('<a href="/?game=cards">← Back to the game</a>'), `${path.basename(f)}: Back to the game goes to the card game, not the chooser`);
 
 section("Text on screen");
 const visible = html => html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -124,33 +179,61 @@ function get(url) {
   });
 }
 
-// The site as Vercel serves it, for the parts this page uses: files from the repo, /play and /learn-and-dive by
-// the same rewrites, a folder answered by its index.html. Read-only, and nothing outside the repo.
+// The real game server, on a free port, with its room checkpoints in a folder of its own.
+function startGameServer(stateDir) {
+  const py = spawn("python3", ["-c", [
+    "import os, multiplayer_server as mp",
+    "mp.ROOM_STATE_DIR = os.environ['CC_TEST_STATE_DIR']",
+    "s = mp.StableThreadingHTTPServer(('127.0.0.1', 0), mp.MultiplayerHandler)",
+    "print(s.server_address[1], flush=True)",
+    "s.serve_forever()",
+  ].join("\n")], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"], env: Object.assign({}, process.env, { CC_TEST_STATE_DIR: stateDir }) });
+  return new Promise(resolve => {
+    let out = "";
+    const t = setTimeout(() => resolve({ py, port: 0 }), 30000);
+    py.stdout.on("data", d => { out += d; const m = out.match(/^(\d+)\n/); if (m) { clearTimeout(t); resolve({ py, port: Number(m[1]) }); } });
+    py.on("exit", () => { clearTimeout(t); resolve({ py, port: 0 }); });
+  });
+}
+function askGameServer(port, url, headers) {
+  return new Promise(resolve => {
+    const u = new URL(url);
+    const req = http.request({ host: "127.0.0.1", port, path: u.pathname + u.search, method: "GET",
+      headers: { Host: u.host, "User-Agent": (headers && headers["User-Agent"]) || "test" } }, res => {
+      const chunks = []; res.on("data", d => chunks.push(d));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on("error", e => resolve({ status: 502, headers: { "content-type": "text/plain" }, body: Buffer.from(String(e)) }));
+    req.setTimeout(15000, () => req.destroy(new Error("timeout")));
+    req.end();
+  });
+}
+
+// The website as Vercel serves it, for the parts these pages use: files from the repo, the exact rewrites and
+// redirects in vercel.json, a folder answered by its index.html. Read-only, and nothing outside the repo.
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png",
   ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".m4a": "audio/mp4" };
-function serve() {
-  const server = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const hit = rw.find(r => r.source === p && !r.source.includes(":"));
-    if (hit) p = hit.destination;
-    let file = path.join(ROOT, p);
-    if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
-    if (!fs.existsSync(file)) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
-  });
-  return new Promise(r => server.listen(0, "127.0.0.1", () => r(server)));
+function website(url) {
+  let p = decodeURIComponent(new URL(url).pathname);
+  const moved = rd.find(r => r.source === p && !r.source.includes(":"));
+  if (moved) return { status: 307, headers: { location: moved.destination }, body: Buffer.alloc(0) };
+  const hit = rw.find(r => r.source === p && !r.source.includes(":"));
+  if (hit) p = hit.destination;
+  let file = path.join(ROOT, p);
+  if (!file.startsWith(ROOT + path.sep)) return { status: 403, headers: {}, body: Buffer.alloc(0) };
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
+  if (!fs.existsSync(file)) return { status: 404, headers: { "content-type": "text/plain" }, body: Buffer.from("not found") };
+  return { status: 200, headers: { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }, body: fs.readFileSync(file) };
 }
 
 class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.waiting = new Map(); this.events = []; }
+  constructor(ws) { this.ws = ws; this.id = 0; this.waiting = new Map(); this.events = []; this.on = {}; }
   static async open(url) {
     const ws = new WebSocket(url), c = new Cdp(ws);
     ws.addEventListener("message", ev => {
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.id && c.waiting.has(m.id)) { const w = c.waiting.get(m.id); c.waiting.delete(m.id); w(m); }
-      else if (m.method) c.events.push(m);
+      else if (m.method) { if (c.on[m.method]) c.on[m.method](m.params); else c.events.push(m); }
     });
     await new Promise((res, rej) => { ws.addEventListener("open", res, { once: true }); ws.addEventListener("error", rej, { once: true }); setTimeout(() => rej(new Error("CDP connect timed out")), 15000); });
     return c;
@@ -171,11 +254,14 @@ class Cdp {
   }
   // The page being left is marked first: until the new one has replaced it, the old one would answer
   // "complete" to every question and the checks would measure the wrong page.
-  async go(url, ready) {
+  async act(step, ready) {
     try { await this.eval("window.__leaving = true"); } catch (_) {}
-    await this.send("Page.navigate", { url });
+    await step();
     return waitFor(() => this.eval(`!window.__leaving && document.readyState === "complete" && (${ready || "true"})`), 30000);
   }
+  go(url, ready) { return this.act(() => this.send("Page.navigate", { url }), ready); }
+  reload(ready) { return this.act(() => this.send("Page.reload", {}), ready); }
+  inPage(expr, ready) { return this.act(() => this.eval(`setTimeout(() => { ${expr} }, 0)`), ready); }
   async size(width, height, mobile) {
     for (let i = 0; i < 12; i++) {
       await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile: !!mobile });
@@ -200,37 +286,67 @@ const MEASURE = `(() => {
     const d = q(".door." + side), info = d.querySelector(".info"), name = d.querySelector(".name");
     out.doors[side] = { door: r(d), info: r(info), name: r(name), nameFits: name.scrollWidth <= name.clientWidth + 1,
       inside: [...info.querySelectorAll("*")].every(e => { const b = e.getBoundingClientRect(), p = info.getBoundingClientRect(); return !b.width || (b.left >= p.left - 1 && b.right <= p.right + 1); }),
-      art: r(d.querySelector(".art > *")), label: d.getAttribute("aria-label"),
+      art: r(d.querySelector(".art > *")), label: d.getAttribute("aria-label"), href: d.href,
       glow: getComputedStyle(d, "::before").opacity };
   }
-  out.images = [...document.images].map(i => ({ src: i.currentSrc.replace(location.origin, ""), ok: i.complete && i.naturalWidth > 0 }));
+  out.images = [...document.images].map(i => ({ src: i.currentSrc, ok: i.complete && i.naturalWidth > 0 }));
   out.home = r(q(".home"));
   return out;
 })()`;
+const IS_CHOOSER = "!!document.querySelector('.door.cards') && !document.getElementById('pv-game')";
+const IS_CARDS = "!!document.getElementById('pv-game') && !document.querySelector('.door.cards')";
+const LOADED = "document.fonts.status === 'loaded' && [...document.images].every(i => i.complete)";
+const HERE = `({ url: location.href, chooser: ${IS_CHOOSER}, cards: ${IS_CARDS}, state: history.state })`;
 
 async function browserChecks() {
   section("In Chrome");
-  const server = await serve();
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "ccplay-state-"));
+  const { py, port: gamePort } = await startGameServer(stateDir);
   const port = 9611 + (process.pid % 50) * 7;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ccplay-"));
+  // the two live hosts do not resolve at all, so nothing this test misses can reach them (a WebSocket, say)
   const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--no-first-run",
     "--no-default-browser-check", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", `--user-data-dir=${profile}`,
+    "--disable-features=BackForwardCache", "--host-resolver-rules=MAP currentsandcritters.com ~NOTFOUND, MAP *.currentsandcritters.com ~NOTFOUND",
     "--window-size=1440,900", `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   let cdp = null;
+  const asked = [];          // every request this test answered or refused, for the checks below
   try {
+    ok(gamePort > 0, "the game server started for the test");
+    if (!gamePort) return;
     const target = await waitFor(async () => (JSON.parse(await get(`http://127.0.0.1:${port}/json/list`)).find(t => t.type === "page" && t.webSocketDebuggerUrl)), 25000);
     if (!target) return ok(false, "Chrome came up");
     cdp = await Cdp.open(target.webSocketDebuggerUrl);
+    cdp.on["Fetch.requestPaused"] = async p => {
+      const u = new URL(p.request.url), kind = p.resourceType;
+      const answer = (res) => {
+        const headers = [];
+        for (const [k, v] of Object.entries(res.headers || {}))
+          if (!/^(content-length|content-encoding|transfer-encoding|connection|keep-alive)$/i.test(k))
+            for (const one of [].concat(v)) headers.push({ name: k, value: String(one) });
+        return cdp.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: res.status, responseHeaders: headers, body: res.body.toString("base64") });
+      };
+      if (u.hostname === "currentsandcritters.com") { asked.push({ url: u.href, kind, to: "site" }); return answer(website(u.href)); }
+      if (u.hostname === "play.currentsandcritters.com") {
+        if (kind === "Document" || u.pathname.startsWith("/api/")) { asked.push({ url: u.href, kind, to: "game server" }); return answer(await askGameServer(gamePort, u.href, p.request.headers)); }
+        asked.push({ url: u.href, kind, to: "empty" });
+        return answer({ status: 204, headers: {}, body: Buffer.alloc(0) });  // the card game's own files: it is not under test
+      }
+      if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) return cdp.send("Fetch.continueRequest", { requestId: p.requestId });
+      asked.push({ url: u.href, kind, to: "refused" });
+      return cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" });
+    };
     for (const d of ["Page", "Runtime", "Network", "Log"]) await cdp.send(d + ".enable");
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
 
+    // ---------- the layout, at the website's address ----------
     const SIZES = [["wide screen", 1440, 900, false], ["laptop", 1280, 720, false], ["phone", 390, 844, true], ["small phone", 375, 667, true]];
     for (const [label, w, h, mobile] of SIZES) {
       const sized = await cdp.size(w, h, mobile);
       ok(sized, `${label}: the window is ${w} wide`);
       cdp.events.length = 0;
-      const loaded = await cdp.go(base + "/play", "document.fonts.status === 'loaded' && [...document.images].every(i => i.complete)");
-      ok(!!loaded, `${label}: /play loads`);
+      const loaded = await cdp.go(SITE + "/play", LOADED);
+      ok(!!loaded, `${label}: currentsandcritters.com/play loads`);
       await sleep(1300); // the line draws in, the animals swim in
       const m = await cdp.eval(MEASURE);
       const D = m.doors.dive, C = m.doors.cards;
@@ -256,7 +372,7 @@ async function browserChecks() {
         ok(C.door.y < m.vh - 40, `${label}: the card game starts on the first screen too, so you can see there are two`);
         ok(m.home.x < 30 && m.home.y < 30, `${label}: the home badge is at the top left`);
       }
-      ok(/ages 6 and up/.test(D.label) && /ages 10 and up/.test(C.label), `${label}: each half's name says who it is for (read aloud)`);
+      ok(/ages 8 and up/.test(D.label) && /ages 14 and up/.test(C.label), `${label}: each half's name says who it is for (read aloud)`);
 
       // the line lights up
       ok(m.lit === null && m.doors.dive.glow === "0" && m.doors.cards.glow === "0", `${label}: nothing is lit to begin with`);
@@ -294,11 +410,105 @@ async function browserChecks() {
     // calm: no motion at all for anyone who asked their system for less
     await cdp.size(1440, 900, false);
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-    await cdp.go(base + "/play");
+    await cdp.go(SITE + "/play");
     await sleep(300);
     const calm = await cdp.eval(`(() => { const busy = document.getAnimations().filter(a => a.playState === 'running'); return busy.length; })()`);
     ok(calm === 0, "with reduced motion asked for, nothing on the page moves");
     await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+
+    // ---------- the website's copy: never the card game's door ----------
+    section("currentsandcritters.com/play, the website's copy");
+    await cdp.size(1280, 800, false);
+    asked.length = 0;
+    await cdp.go(SITE + "/play", LOADED);
+    let here = await cdp.eval(HERE), m = await cdp.eval(MEASURE);
+    ok(m.doors.cards.href === CARD_LINK && m.doors.dive.href === SITE + "/learn-and-dive/", "its doors open the card game at /?game=cards and Learn and Dive on the website");
+    ok(here.state === null, "it leaves the history alone (the card game never lived at this address)");
+    const woke = await waitFor(() => asked.some(a => a.url === DOOR + "/api/public-links" && a.to === "game server"), 5000);
+    ok(!!woke, "it wakes the card game server as it opens, so a card game player does not wait for it" + (woke ? "" : ": asked " + asked.map(a => a.kind + " " + a.url).join(", ")));
+    ok(!asked.some(a => a.to === "refused"), "it asks nothing of anywhere but the two sites and Google Fonts" + (asked.some(a => a.to === "refused") ? ": " + asked.filter(a => a.to === "refused").map(a => a.url).join(", ") : ""));
+    await cdp.go(SITE + "/play#cards", IS_CHOOSER);
+    await sleep(400);
+    ok((await cdp.eval(HERE)).chooser, "a #part in the address does not send it anywhere");
+    await cdp.reload(IS_CHOOSER);
+    await sleep(400);
+    ok((await cdp.eval(HERE)).chooser, "a refresh keeps the chooser");
+    await cdp.go(SITE + "/play", LOADED);
+    await cdp.inPage("document.querySelector('.door.cards').click()", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "its card door lands in the card game (" + here.url + ")");
+    await cdp.go(SITE + "/game", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "the website's old /game still lands in the card game (" + here.url + ")");
+
+    // ---------- the game server's front door ----------
+    section("play.currentsandcritters.com/, the game server's front door (the real server)");
+    cdp.events.length = 0; asked.length = 0;
+    ok(!!(await cdp.go(DOOR + "/", IS_CHOOSER + " && " + LOADED)), "a visitor gets the chooser");
+    await sleep(600);
+    here = await cdp.eval(HERE); m = await cdp.eval(MEASURE);
+    ok(here.url === DOOR + "/" && here.state && here.state.ccChooser === 1, "it marks its own history entry");
+    ok(m.images.length >= 10 && m.images.every(i => i.ok && i.src.startsWith(SITE + "/")), `every picture comes from the website and loads (${m.images.length})`);
+    ok(m.doors.cards.href === CARD_LINK, "its card door stays on this server: " + m.doors.cards.href);
+    ok(m.doors.dive.href === SITE + "/learn-and-dive/", "its Learn and Dive door goes to the website");
+    ok(!asked.some(a => a.url.includes("/api/public-links")), "it does not wake a server that is already serving it");
+    ok(!asked.some(a => a.to === "refused" || a.to === "empty"), "it asks nothing of anywhere but the two sites and Google Fonts" + (asked.some(a => a.to === "refused" || a.to === "empty") ? ": " + asked.filter(a => a.to === "refused" || a.to === "empty").map(a => a.url).join(", ") : ""));
+    const doorErrors = cdp.events.filter(e => e.method === "Runtime.exceptionThrown" || (e.method === "Log.entryAdded" && e.params.entry.level === "error"));
+    ok(!doorErrors.length, "no errors in the console" + (doorErrors.length ? ": " + JSON.stringify(doorErrors[0].params).slice(0, 200) : ""));
+    await cdp.reload(IS_CHOOSER); await sleep(500);
+    ok((await cdp.eval(HERE)).chooser, "a refresh of the chooser keeps the chooser");
+    await cdp.go(DOOR + "/?utm_source=newsletter&utm_medium=email", IS_CHOOSER); await sleep(300);
+    ok((await cdp.eval(HERE)).chooser, "a link with only tracking tags gets the chooser");
+
+    await cdp.go(DOOR + "/", IS_CHOOSER);
+    await cdp.inPage("document.querySelector('.door.cards').click()", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "the card door opens the card game (" + here.url + ")");
+    await cdp.inPage("history.back()", IS_CHOOSER); await sleep(400);
+    here = await cdp.eval(HERE);
+    ok(here.chooser && here.url === DOOR + "/", "Back from the card game returns to the chooser (" + JSON.stringify(here) + ")");
+    await cdp.inPage("history.forward()", IS_CARDS);
+    ok((await cdp.eval(HERE)).cards, "and Forward to the card game again");
+
+    // what the card game does when a game ends (_leaveGameCleanup): the address goes back to a bare "/"
+    await cdp.eval("history.replaceState({}, '', '/')");
+    await cdp.reload(IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "a refresh after a finished game stays in the card game (" + here.url + ")");
+    await cdp.eval("history.replaceState({}, '', '/')");
+    await cdp.go(SITE + "/play", IS_CHOOSER);
+    await cdp.inPage("history.back()", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "Back onto a finished game's bare address lands in the card game (" + here.url + ")");
+
+    // the installed card game app: its manifest opens "/"
+    for (const [how, script] of [
+      ["installed app (display-mode standalone)", "const mm = window.matchMedia.bind(window); window.matchMedia = q => /display-mode:\\s*standalone/.test(q) ? { matches: true, media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} } : mm(q);"],
+      ["iPhone home screen app (navigator.standalone)", "Object.defineProperty(navigator, 'standalone', { get: () => true });"],
+    ]) {
+      const added = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (location.hostname === "play.currentsandcritters.com") { ${script} }` });
+      await cdp.go(DOOR + "/", IS_CARDS);
+      here = await cdp.eval(HERE);
+      ok(here.cards && here.url === CARD_LINK, `the ${how} opens straight into the card game (${here.url})`);
+      if (added && added.result) await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: added.result.identifier });
+    }
+    await cdp.go(DOOR + "/#rules", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK + "#rules", "an old link with a #part goes on to the card game, keeping it (" + here.url + ")");
+    await cdp.eval(`sessionStorage.setItem("firebase:pendingRedirect:AIzaTest:[DEFAULT]", '"true"')`);
+    await cdp.go(DOOR + "/", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "a Google sign-in coming back to the card game lands in the card game");
+    await cdp.eval("sessionStorage.clear()");
+    await cdp.go(DOOR + "/", IS_CHOOSER); await sleep(300);
+    ok((await cdp.eval(HERE)).chooser, "after all of that, a visitor in the same tab still gets the chooser");
+    await cdp.go(DOOR + "/game", IS_CARDS);
+    here = await cdp.eval(HERE);
+    ok(here.cards && here.url === CARD_LINK, "the server's old /game goes to the card game (" + here.url + ")");
+    await cdp.go(DOOR + "/", IS_CHOOSER + " && " + LOADED);
+    await cdp.inPage("document.querySelector('.door.dive').click()", "!!window.Gulp && !!document.getElementById('play')");
+    here = await cdp.eval("location.href");
+    ok(here === SITE + "/learn-and-dive/", "its Learn and Dive door opens the game on the website (" + here + ")");
 
     // ---------- the left door: Learn and Dive, from the website copy ----------
     section("Learn and Dive, from the website copy");
@@ -306,15 +516,15 @@ async function browserChecks() {
       cdp.events.length = 0;
       await cdp.size(1280, 800, false);
       await cdp.eval(`try { localStorage.clear() } catch (e) {}`);
-      const up = await cdp.go(base + url, "!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading')");
+      const up = await cdp.go(SITE + url, "!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading')");
       ok(!!up, `${url} boots to the title screen`);
       const t = await cdp.eval(`({ phaser: window.Phaser && Phaser.VERSION, board: window.GULP_BOARD && window.GULP_BOARD.enabled,
         nick: !!document.getElementById('nick'), nameBox: !!document.querySelector('.name-box'), canvas: !!document.querySelector('#game canvas') })`);
       ok(t.phaser === "3.80.1" && t.canvas, `${url}: Phaser ${t.phaser} from the site's own copy draws the game`);
       ok(t.board === false && !t.nick && !t.nameBox, `${url}: no leaderboard and no nickname box on the website`);
       const reqs = cdp.events.filter(e => e.method === "Network.requestWillBeSent").map(e => e.params.request.url);
-      const away = reqs.filter(u => !u.startsWith(base) && !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u) && !u.startsWith("data:") && !u.startsWith("blob:"));
-      ok(!away.length, `${url}: nothing is fetched from anywhere but this site and its fonts` + (away.length ? ": " + away.slice(0, 3).join(", ") : ""));
+      const away = reqs.filter(u => !u.startsWith(SITE + "/") && !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u) && !u.startsWith("data:") && !u.startsWith("blob:"));
+      ok(!away.length, `${url}: nothing is fetched from anywhere but the website and its fonts` + (away.length ? ": " + away.slice(0, 3).join(", ") : ""));
       const missing = cdp.events.filter(e => e.method === "Network.responseReceived" && e.params.response.status >= 400).map(e => e.params.response.url);
       ok(!missing.length, `${url}: every file it asks for is there` + (missing.length ? ": " + missing.slice(0, 3).join(", ") : ""));
     }
@@ -336,9 +546,9 @@ async function browserChecks() {
   } finally {
     if (cdp) cdp.close();
     try { chrome.kill("SIGKILL"); } catch (_) {}
-    server.close();
-    await sleep(150);
-    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); } catch (_) {}
+    try { py.kill("SIGKILL"); } catch (_) {}
+    await sleep(200);
+    for (const d of [profile, stateDir]) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); } catch (_) {} }
   }
 }
 

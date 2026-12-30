@@ -10,9 +10,12 @@
  *      boundary (our page → Stripe → back), so it is treated as UNTRUSTED: it
  *      must only ever produce a same-site PATH. If "//evil.com" or
  *      "javascript:…" could get through, a paid checkout page becomes an open
- *      redirect. Returning to a bare "/" also has to work, and returning INTO
- *      the dedicated game window (/game?game_window=1) has to be preserved or
- *      the launcher opens a second window on top of the player's game.
+ *      redirect. Returning to a bare "/" also has to work: that address is the
+ *      page that picks between the two games now, so a buyer is sent to the
+ *      card game (/?game=cards) instead, which is also where the button goes
+ *      with nothing stored. Returning INTO the dedicated game window
+ *      (/game?game_window=1) has to be preserved or the launcher opens a
+ *      second window on top of the player's game.
  *
  *   2. THE CONFIRMATION. The page must only say "confirmed" when the SERVER
  *      says the webhook fulfilled that session, never on its own say-so.
@@ -28,6 +31,8 @@ const vm = require("vm");
 
 const HTML_PATH = path.join(__dirname, "multiplayer/client/thanks.html");
 const HTML = fs.readFileSync(HTML_PATH, "utf8");
+// What the button says with nothing stored, read from the real markup.
+const DEFAULT_BACK = (HTML.match(/id="backBtn" href="([^"]+)"/) || [])[1];
 
 let pass = 0;
 const failures = [];
@@ -69,7 +74,7 @@ function makeEnv(opts) {
   }, attrs || {}));
   // Mirror the DEFAULTS the real markup ships with, so a rejected/absent stored
   // URL is asserted against what the buyer would actually see, not against "".
-  mk("backBtn", { href: "/" });
+  mk("backBtn", { href: DEFAULT_BACK });
   mk("status", { className: "status is-wait" });
   ["status-text", "status-note", "lead", "claimLink"].forEach(id => mk(id));
 
@@ -108,9 +113,18 @@ const FRESH = (url) => JSON.stringify({ url, at: Date.now() });
 
 section("back-to-game button");
 
-check("with nothing stored it falls back to the site root", () => {
+check("the button's own address is the card game, not the bare \"/\" that picks a game", () => {
+  eq(DEFAULT_BACK, "/?game=cards", "the markup's href");
+});
+
+check("with nothing stored it falls back to the card game", () => {
   const { els } = makeEnv({});
-  eq(els.backBtn.href, "/", "href");
+  eq(els.backBtn.href, DEFAULT_BACK, "href");
+});
+
+check("a stored bare \"/\" goes to the card game, not to the game chooser", () => {
+  const { els } = makeEnv({ stored: FRESH("/") });
+  eq(els.backBtn.href, "/?game=cards", "href");
 });
 
 check("returns INTO the dedicated game window, not the launcher", () => {
@@ -134,13 +148,13 @@ check("an expired entry is ignored", () => {
   const stale = JSON.stringify({ url: "/game?game_window=1",
                                  at: Date.now() - 7 * 60 * 60 * 1000 });
   const { els } = makeEnv({ stored: stale });
-  eq(els.backBtn.href, "/", "href");
+  eq(els.backBtn.href, DEFAULT_BACK, "href");
 });
 
 check("malformed storage does not break the button", () => {
   for (const junk of ["not json", "{}", '{"url":123}', '{"url":"/x"}', "null", "[]"]) {
     const { els } = makeEnv({ stored: junk });
-    eq(els.backBtn.href, "/", `href for stored ${junk}`);
+    eq(els.backBtn.href, DEFAULT_BACK, `href for stored ${junk}`);
   }
 });
 
@@ -150,7 +164,7 @@ check("protocol-relative and absolute URLs are refused", () => {
   for (const evil of ["//evil.com", "//evil.com/x", "https://evil.com",
                       "http://evil.com", "HTTPS://evil.com"]) {
     const { els } = makeEnv({ stored: FRESH(evil) });
-    eq(els.backBtn.href, "/", `href for ${evil}`);
+    eq(els.backBtn.href, DEFAULT_BACK, `href for ${evil}`);
   }
 });
 
@@ -158,13 +172,13 @@ check("script and data URLs are refused", () => {
   for (const evil of ["javascript:alert(1)", "data:text/html,<script>",
                       "vbscript:msgbox", "mailto:a@b.com"]) {
     const { els } = makeEnv({ stored: FRESH(evil) });
-    eq(els.backBtn.href, "/", `href for ${evil}`);
+    eq(els.backBtn.href, DEFAULT_BACK, `href for ${evil}`);
   }
 });
 
 check("a bare relative path (no leading slash) is refused", () => {
   const { els } = makeEnv({ stored: FRESH("evil.com") });
-  eq(els.backBtn.href, "/", "href");
+  eq(els.backBtn.href, DEFAULT_BACK, "href");
 });
 
 section("payment confirmation");
