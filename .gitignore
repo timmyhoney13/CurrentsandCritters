@@ -1145,3 +1145,13 @@ multiplayer/client/_consent_*.html
 # for a match only, never a menu after one. Every engine. Test-only, no
 # Dockerfile COPY.
 !test_menus_upright.js
+
+# Cards moved by a finger on the thumb dock: along the hand to any place, out
+# onto an Ocean anywhere over it, and the Pool on screen and uncovered after
+# every one of them (with a card picked up, paying, a payment the turn moved
+# on without, Undo). Real games, every engine. Test-only, no Dockerfile COPY.
+!test_hand_drag.js
+
+# A new animal's popup (Equip Now / Not Now) whole on 21 screens, both
+# buttons in reach, in every engine. Test-only, no Dockerfile COPY.
+!test_unlock_popup_fits.js

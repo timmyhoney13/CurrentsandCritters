@@ -86,7 +86,10 @@ check("no double-tap zoom anywhere on the dock", /html\.cc-td body \{ touch-acti
 check("Messages on the dock is this game's chat, with no list of other chats",
   /if \(pvcGameOnly\(\)\) \{ _pvcStashDraft\(\); pvcOpenRoom\(\); \}/.test(APP) && /html\.cc-td #pv-chat-back \{ display: none !important; \}/.test(CSS)
   && /const otherUnread = \(_chatMuted\("dm"\) \|\| pvcGameOnly\(\)\) \? 0 : pvcOtherUnread\(\);/.test(APP));
-check("an open Messages leaves the dock's buttons pressable", /html\.cc-td\.td-chat-open #td-chat-scrim \{ top: var\(--td-Y0\); right: var\(--td-C1\); \}/.test(CSS));
+// The scrim stops at the rail itself (--td-rail-x), not at the reef's edge
+// (--td-C1): with a card or payment panel standing beside the rail the reef
+// ends further left, and the panel must be under the scrim too (2026-12-29).
+check("an open Messages leaves the dock's buttons pressable", /html\.cc-td\.td-chat-open #td-chat-scrim \{ top: var\(--td-Y0\); right: var\(--td-rail-x\); \}/.test(CSS));
 check("Surf's Up is never a dead button on the dock", /const _dock = document\.documentElement\.classList\.contains\("cc-td"\);\s*if \(btn && left > 0 && !_dock\) \{/.test(APP));
 // The third iPhone report (IMG_5921, 2026-12-26): "some of the screen is cut
 // off". The table was sized for the sliver left while a message was typed,
@@ -239,7 +242,8 @@ const LAYOUT = `(function(){ var o=[], t=window.__t, W=innerWidth, H=innerHeight
   ["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar","#td-big","#pv-chat-btn","#pv-help-btn","#pv-surf-btn","#pv-undo-btn"].forEach(function(s){ var e=q(s); if(!t.vis(e)) return; var b=R(e); if(b.left<-1||b.top<-1||b.right>W+1||b.bottom>H+1) o.push("off screen "+s); });
   var ps=["#td-top","#pv-center-strip","#td-cardbar","#pv-payment-mode-bar","#pv-action-bar"].map(q).filter(t.vis.bind(t));
   for (var i=0;i<ps.length;i++) for (var j=i+1;j<ps.length;j++){ var a=R(ps[i]), b=R(ps[j]); if(a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1) o.push("overlap "+ps[i].id+" "+ps[j].id); }
-  var tb=R(q("#pv-table")); ["#pv-center-strip","#td-cardbar","#pv-payment-mode-bar"].map(q).filter(t.vis.bind(t)).forEach(function(s){ if(tb.left<R(s).right-2) o.push("reef under "+s.id); });
+  /* The Pool stands left of the reef; a picked card's panel and the pay band stand beside the rail, right of it (2026-12-29). Under any of them is wrong. */
+  var tb=R(q("#pv-table")); ["#pv-center-strip","#td-cardbar","#pv-payment-mode-bar"].map(q).filter(t.vis.bind(t)).forEach(function(s){ var b=R(s); if(tb.left<b.right-2&&b.left<tb.right-2&&tb.top<b.bottom-2&&b.top<tb.bottom-2) o.push("reef under "+s.id); });
   if (tb.right > R(q("#pv-action-bar")).left+2) o.push("reef under the dock");
   if (!t.vis(q("#pv-surf-btn"))) o.push("no Surf's Up on the dock");
   ["#pv-menu-btn","#pv-chat-btn","#pv-help-btn","#pv-surf-btn","#pv-undo-btn","#td-back","#td-big","#pv-draw-deck"].forEach(function(s){ var b=t.box(s); if(b&&(b.w<40||b.h<34||!b.hit)) o.push("small or covered "+s+" "+b.w+"x"+b.h); });
@@ -329,7 +333,8 @@ async function play(name, dev, bots) {
       await tapOn(`window.__t.card(${a.card_uid})`); await sleep(700);
       st = await c.json("window.__t.st()");
       check(`picking up ${a.face_name} lights where it can go`, st && st.kind === "card" && await c.eval(`!!document.querySelector(".td-tap")`), JSON.stringify(st));
-      check("the card panel takes the Pool's place, and the name fits", await c.eval(`(function(){ var n=document.querySelector("#td-cardbar .tdc-name"); return window.__t.vis(document.getElementById("td-cardbar")) && n.scrollWidth<=n.clientWidth+1; })()`));
+      check("the card panel stands beside the rail, the Pool stays, and the name fits", await c.eval(`(function(){ var n=document.querySelector("#td-cardbar .tdc-name"), p=document.getElementById("pv-center-strip");
+        return window.__t.vis(document.getElementById("td-cardbar")) && window.__t.vis(p) && n.scrollWidth<=n.clientWidth+1; })()`));
       const tgt = a.kind === "play_ocean" ? `document.querySelector("#pv-ocean-drop-zone .td-tap")` : `document.querySelector('.pv-ocean-hub[data-ocean-uid="${a.ocean_uid}"] .td-tap')`;
       await c.eval(`(function(){ var e=${tgt}, t=document.getElementById("pv-table"); if(!e) return; var r=e.getBoundingClientRect(), b=t.getBoundingClientRect(); t.scrollLeft += (r.left+r.width/2)-(b.left+b.width/2); })()`); await sleep(400);
       check("tapping the glowing spot takes it", await tapOn(tgt)); await sleep(900);

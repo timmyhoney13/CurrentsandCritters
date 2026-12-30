@@ -59,9 +59,10 @@
   // A pick belongs to that turn only. Undo Turn takes the game back to the
   // start of the player's last turn, which is the player's turn again with
   // the same card still in hand and still playable, so nothing else here
-  // would drop it: the card panel stayed where the Pool and the Deck go, and
-  // with the Deck hidden there was no way on to the next turn (2026-12-27:
-  // "the pool disappeared for the entire game").
+  // would drop it: the card panel stayed where the Pool and the Deck went
+  // then, and with the Deck hidden there was no way on to the next turn
+  // (2026-12-27: "the pool disappeared for the entire game"). The panel no
+  // longer covers them at all, but a pick still ends with its turn.
   var pickTurn = "";
   var ui = null;       // the elements this file adds, built once
 
@@ -279,9 +280,11 @@
     game.appendChild(ui.top);
 
     // The card panel: the card you picked up, which half of it, where it
-    // goes, and Cancel. It stands in the Pool's place (a turn is a draw OR a
-    // play, so the Pool has nothing to offer once a card is in your hand's
-    // grip), which leaves the hand on screen: tap another card to switch.
+    // goes, and Cancel. It stands beside the rail, next to the big button
+    // that plays the card, and the reef and the hand make room for it (.td-side
+    // in preview.css). It stood in the Pool's place until 2026-12-29, and a
+    // tapped card then hid the Pool ("the pool still turns invisible"): the
+    // Pool and the Deck now never leave the screen.
     ui.bar = el("div", "td-cardbar"); ui.bar.id = "td-cardbar";
     ui.bar.setAttribute("role", "region"); ui.bar.setAttribute("aria-label", "The card you picked up");
     ui.barHead = el("div", "tdc-head", "Playing");
@@ -337,7 +340,7 @@
     });
 
     // The pay panel's own pieces, inside the payment band (which the
-    // thumb dock stands in the Pool's place).
+    // thumb dock stands beside the rail, where the card panel was).
     var band = $("pv-payment-mode-bar");
     if (band) {
       ui.payHead = el("div", "tdpay-head", "Paying for");
@@ -750,6 +753,14 @@
     root.classList.toggle("td-st-card", st.kind === "card" || st.kind === "move" || st.kind === "staged");
     root.classList.toggle("td-st-pay", st.kind === "pay");
     root.classList.toggle("td-st-mine", st.kind !== "wait");
+    // The card's panel (or the payment's) stands beside the rail and the reef
+    // and the hand step aside for it; the fan is fitted again to the room it
+    // has now. The Pool does not move.
+    var side = st.kind === "card" || st.kind === "move" || st.kind === "staged" || st.kind === "pay";
+    if (side !== root.classList.contains("td-side")) {
+      root.classList.toggle("td-side", side);
+      try { if (window.__ccApplyHandLayout) window.__ccApplyHandLayout(); } catch (_) {}
+    }
     fitSeats();
     paintChip(st);
     paintBig(st);
@@ -1074,7 +1085,7 @@
       // Messages on the dock is this game's chat and nothing else.
       try { if (window.__ccChatGameOnly) window.__ccChatGameOnly(); } catch (_) {}
     } else {
-      ["td-st-card", "td-st-pay", "td-st-mine", "td-back-on", "td-draw-now"].forEach(function (c) { root.classList.remove(c); });
+      ["td-st-card", "td-st-pay", "td-st-mine", "td-back-on", "td-draw-now", "td-side"].forEach(function (c) { root.classList.remove(c); });
       document.querySelectorAll(".td-target,.td-veil,.td-chosen").forEach(function (h) { h.classList.remove("td-target", "td-veil", "td-chosen"); });
       document.querySelectorAll(".td-tap").forEach(function (x) { x.remove(); });
       document.querySelectorAll(".td-slot").forEach(function (x) { x.classList.remove("td-slot"); });

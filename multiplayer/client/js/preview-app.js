@@ -17,7 +17,7 @@
   // polls version.json and prompts a one-tap refresh when the served build differs;
   // if these two drift apart, refreshed clients get stuck re-prompting forever.
   const APP_VERSION = "1.7.2";
-  const APP_BUILD   = "2026-12-28.2";
+  const APP_BUILD   = "2026-12-29.1";
 
   // ── Progress that is filed on the DEVICE, not on an account ─────────────
   // The challenge slots, the win streaks, the opponents you have met, the
@@ -10008,6 +10008,19 @@
     _chObsFloorStreak = 0;
   }
 
+  // Is the play being paid for still one of this player's moves? Its ★ and
+  // plain twins count as the same play (the thumb dock swaps one for the
+  // other while you pay).
+  function _payStillOffered(a, viewer) {
+    if (!a || !viewer || !viewer.can_act) return false;
+    const n = (v) => (v == null ? -1 : Number(v));
+    return (Array.isArray(legalActions) ? legalActions : []).some(x => x.kind === a.kind
+      && n(x.card_uid) === n(a.card_uid)
+      && n(x.face_uid ?? x.card_uid) === n(a.face_uid ?? a.card_uid)
+      && n(x.ocean_uid) === n(a.ocean_uid)
+      && String(x.face_direction || "") === String(a.face_direction || ""));
+  }
+
   function renderPayload(payload) {
     const state   = payload.state || {};
     const lw      = payload.legal_actions || {};
@@ -10202,6 +10215,17 @@
       selectedDiscard.clear();
     }
     _prevMustDiscard = mustDiscard;
+
+    // A payment waits on a play the server still offers this player, and on
+    // nothing else. When the turn moves on without it (a turn clock running
+    // out, Surf's Up, a draw from the Deck mid-payment, the other hand's turn
+    // in Competitive), the play is put down here. It used to stay staged: on a
+    // phone its panel stood over the Pool turn after turn, until Back was
+    // pressed ("the pool still turns invisible", 2026-12-29).
+    if (pendingPayAction && !_payStillOffered(pendingPayAction, viewer)) {
+      exitPaymentMode();
+      try { _clearActionPreview(); } catch (_) {}
+    }
 
     const endGame       = state.end_game || {};
     const endTriggered  = Boolean(endGame.triggered);
@@ -15327,7 +15351,13 @@
       applyHandLayout(idx);
     }
 
-    zone.addEventListener("pointermove",  ev => _applyHover(_hitTest(ev.clientX, ev.clientY)));
+    // A finger never hovers. A finger moving along the hand is a drag, and the
+    // hover lift (64px up, a third bigger, the neighbours 18px aside) took the
+    // card under it out from under it: the drop then landed on bare
+    // background, and the cyan "goes here" line was drawn on a card floating
+    // above the hand. To reorder a phone's hand you had to pull the card up to
+    // that line (2026-12-29). The finger's drag is setupTouchDrag's.
+    zone.addEventListener("pointermove",  ev => { if (ev.pointerType !== "touch") _applyHover(_hitTest(ev.clientX, ev.clientY)); });
     zone.addEventListener("pointerleave", ()  => _applyHover(-1));
   })();
 
@@ -22204,9 +22234,15 @@
     const mobileActive = () =>
       document.body && document.body.classList.contains("cc-device-mobile");
 
+    // Only what the game made draggable (the attribute; setting .draggable
+    // writes it too). Every <img> and link is draggable by default, so the
+    // property alone took a hand card's own PICTURE for the thing a finger
+    // was dragging: every touch drag from the hand began on the picture, not
+    // the card, and the card's own handling (where it may go, the place it
+    // moves to in the hand) never saw it (2026-12-29).
     function closestDraggable(el) {
       while (el && el !== document.body) {
-        if (el.draggable === true || (el.getAttribute && el.getAttribute("draggable") === "true")) return el;
+        if (el.getAttribute && el.getAttribute("draggable") === "true") return el;
         el = el.parentElement;
       }
       return null;
@@ -22290,13 +22326,22 @@
 
     function makeGhost(el, x, y) {
       try {
+        // The card's own size, not its box on screen: a card tilted in the
+        // fan has a wider box, and the copy would be stretched to fill it.
         const r = el.getBoundingClientRect();
+        const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
         ghost = el.cloneNode(true);
+        // A copy, not a second card: nothing that finds cards by their uids
+        // (the fan's own layout counts .pv-hand-card[data-entry-uid] on the
+        // whole page) may count it, and no id may appear twice.
+        ghost.removeAttribute("id");
+        Object.keys(ghost.dataset).forEach(k => { delete ghost.dataset[k]; });
+        ghost.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
         ghost.classList.add("cc-touch-ghost");
         ghost.style.cssText =
           "position:fixed;left:0;top:0;margin:0;pointer-events:none;z-index:2147483600;opacity:.85;" +
-          "width:" + r.width + "px;height:" + r.height + "px;box-shadow:0 8px 24px rgba(0,0,0,.45);transition:none;";
-        ghost._w = r.width; ghost._h = r.height;
+          "width:" + w + "px;height:" + h + "px;box-shadow:0 8px 24px rgba(0,0,0,.45);transition:none;";
+        ghost._w = w; ghost._h = h;
         moveGhost(x, y);
         document.body.appendChild(ghost);
       } catch (e) { ghost = null; }
@@ -22305,7 +22350,230 @@
       if (ghost) ghost.style.transform = "translate(" + (x - ghost._w / 2) + "px," + (y - ghost._h / 2) + "px)";
     }
     function killGhost() { if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost); ghost = null; }
+    // The card under the finger goes INTO its place: it flies there, the size
+    // of the place, and fades as it lands. The flight owns the ghost from here.
+    function landGhost(rect) {
+      const g = ghost; ghost = null;
+      if (!g) return;
+      if (!rect || !(rect.width > 0) || !g._w) { if (g.parentNode) g.parentNode.removeChild(g); return; }
+      const sx = rect.width / g._w, sy = rect.height / g._h;
+      g.style.transition = "transform .15s cubic-bezier(.2,.85,.3,1), opacity .15s ease-in";
+      g.style.transform = "translate(" + (rect.left + rect.width / 2 - g._w / 2) + "px," + (rect.top + rect.height / 2 - g._h / 2) + "px) scale(" + sx + "," + sy + ")";
+      g.style.opacity = "0.25";
+      setTimeout(() => { if (g.parentNode) g.parentNode.removeChild(g); }, 170);
+    }
+
+    // ── A hand card under a finger ─────────────────────────────────────
+    // "make sure you can just drag it to a spot and it will click in"
+    // (2026-12-29). Two things a finger does with a card from the hand:
+    //   • ALONG THE HAND it moves the card: the others slide apart to show the
+    //     place it is over, any place from first to last, and it drops into
+    //     that place. (It used to drop only ONTO another card, and only before
+    //     it: one place to the right did nothing, and last was out of reach.)
+    //   • OUT ONTO THE REEF it plays the card: every Ocean it can go on glows,
+    //     and anywhere over or near one of them, the nearest spot there that
+    //     the server allows lights up and takes it. Only the "+" spot itself
+    //     used to, a 20px strip at an Ocean's side on a phone, and a card let
+    //     go over the Ocean picture sprang back without a word. The drop is
+    //     still the spot's own (the game's drop handlers), so nothing here
+    //     decides a rule. A finger near the reef's end scrolls it along.
+    const HAND_CATCH = 14;   // px above the hand that are still the hand
+    const SPOT_REACH = 22;   // px round an Ocean that still drop onto it
+    const EDGE = 38;         // px at the reef's ends that scroll it
+    let hd = null;           // the hand card being moved, while it is
+    function handCards() { return Array.from(document.querySelectorAll("#pv-hand .pv-hand-card[data-entry-uid]")); }
+    function handBegin(card) {
+      const zone = document.getElementById("pv-hand"), hz = document.getElementById("pv-hand-zone");
+      const cards = handCards(), from = cards.indexOf(card);
+      if (!zone || !hz || from < 0) return null;
+      const zr = zone.getBoundingClientRect();
+      // Each place in the fan, from the layout (the fan's tilt aside), so the
+      // places stay put while the cards slide about to show the gap.
+      const slotX = cards.map(el => zr.left + el.offsetLeft + el.offsetWidth / 2);
+      const entryUid = Number(card.dataset.entryUid), faceUid = Number(card.dataset.faceUid);
+      // Where this card may go, from the server's own list of moves.
+      const spots = [];
+      (Array.isArray(legalActions) ? legalActions : []).forEach(a => {
+        if (Number(a.card_uid) !== entryUid) return;
+        let el = null, hub = null;
+        if (a.kind === "play_to_ocean") {
+          hub = document.querySelector(`#pv-my-board .pv-ocean-hub[data-ocean-uid="${Number(a.ocean_uid)}"]`);
+          el = hub && hub.querySelector(`:scope > .pv-lane-${String(a.face_direction || "").toLowerCase()} > .pv-lane-slot`);
+        } else if (a.kind === "play_ocean") {
+          el = document.getElementById("pv-ocean-drop-zone");
+        }
+        if (el && !spots.some(s => s.el === el)) spots.push({ el, hub });
+      });
+      document.querySelectorAll("#pv-my-board .pv-ocean-hub, #pv-ocean-drop-zone").forEach(h => {
+        const ok = spots.some(s => (s.hub || s.el) === h);
+        h.classList.toggle("cc-drop-ok", ok);
+        h.classList.toggle("cc-drop-dim", !ok && spots.length > 0);
+      });
+      card.classList.add("cc-hand-lift");
+      return { card, cards, from, to: from, slotX, entryUid, faceUid, spots, hz,
+               mode: "", spot: null, x: 0, y: 0, edge: 0, raf: 0, moved: false };
+    }
+    // The fan as it would be with the card at h.to: every card slides to the
+    // place it would have, and the one in hand shows faintly where it lands.
+    function handPreview(h) {
+      const base = computeHandTransforms(h.cards.length, -1);
+      const order = h.cards.filter(c => c !== h.card);
+      order.splice(h.to, 0, h.card);
+      order.forEach((el, p) => {
+        const i = h.cards.indexOf(el), t = base[p] || {};
+        el.style.transition = "transform .18s cubic-bezier(.2,.9,.3,1)";
+        el.style.transform = `translateX(${(h.slotX[p] - h.slotX[i]) + (t.translateX || 0)}px) rotate(${t.angle || 0}deg) translateY(${t.translateY || 0}px) scale(${t.scale || 1})`;
+        el.style.zIndex = String(t.zIndex != null ? t.zIndex : p);
+      });
+      h.moved = h.moved || h.to !== h.from;
+    }
+    function handSpot(h, s) {
+      if (h.spot === s) return;
+      if (h.spot) { h.spot.el.classList.remove("drag-over"); (h.spot.hub || h.spot.el).classList.remove("cc-drop-here"); }
+      h.spot = s;
+      if (s) { s.el.classList.add("drag-over"); (s.hub || s.el).classList.add("cc-drop-here"); }
+    }
+    function reefBox() { const t = document.getElementById("pv-table"); return t ? t.getBoundingClientRect() : null; }
+    // The spot nearest the finger on the Ocean it is over or near, if this
+    // card may go there; only on the part of the reef that is on screen.
+    function handNearest(h, x, y) {
+      const tr = reefBox();
+      if (!tr || x < tr.left || x > tr.right || y < tr.top - SPOT_REACH || y > tr.bottom + SPOT_REACH) return null;
+      let best = null, bestD = Infinity;
+      h.spots.forEach(s => {
+        const b = (s.hub || s.el).getBoundingClientRect();
+        if (!(b.width > 0) || x < b.left - SPOT_REACH || x > b.right + SPOT_REACH || y < b.top - SPOT_REACH || y > b.bottom + SPOT_REACH) return;
+        const r = s.el.getBoundingClientRect();
+        const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+        if (d < bestD) { bestD = d; best = s; }
+      });
+      return best;
+    }
+    function handEdgeStep() {
+      const h = hd, t = document.getElementById("pv-table");
+      if (!h || !h.edge || !t) { if (h) h.raf = 0; return; }
+      const max = t.scrollWidth - t.clientWidth;
+      const next = Math.max(0, Math.min(max, t.scrollLeft + h.edge * 7));
+      if (next === t.scrollLeft) { h.edge = 0; h.raf = 0; return; }
+      t.scrollLeft = next;
+      handSpot(h, handNearest(h, h.x, h.y));
+      h.raf = requestAnimationFrame(handEdgeStep);
+    }
+    function handMove(x, y) {
+      const h = hd; if (!h) return;
+      h.x = x; h.y = y;
+      const hb = h.hz.getBoundingClientRect();
+      if (y >= hb.top - HAND_CATCH && x >= hb.left - 24 && x <= hb.right + 24) {
+        handSpot(h, null); h.edge = 0;
+        h.mode = "hand";
+        let to = 0, best = Infinity;
+        h.slotX.forEach((sx, i) => { const d = Math.abs(sx - x); if (d < best) { best = d; to = i; } });
+        // Every move, not only on a change of place: anything that lays the
+        // fan out again meanwhile (a refit, a state from the server) would
+        // otherwise close the gap under the finger.
+        h.to = to; handPreview(h);
+        return;
+      }
+      if (h.mode !== "reef") {
+        // Off the hand: the fan closes back up as it was.
+        h.mode = "reef";
+        if (h.to !== h.from) { h.to = h.from; handPreview(h); }
+        const t = document.getElementById("pv-table"); snapOff(t);
+      }
+      handSpot(h, handNearest(h, x, y));
+      const t = document.getElementById("pv-table"), tr = t && t.getBoundingClientRect();
+      h.edge = 0;
+      if (tr && y >= tr.top && y <= tr.bottom) {
+        if (x < tr.left + EDGE && t.scrollLeft > 0) h.edge = -1;
+        else if (x > tr.right - EDGE && t.scrollLeft < t.scrollWidth - t.clientWidth - 1) h.edge = 1;
+      }
+      if (h.edge && !h.raf) h.raf = requestAnimationFrame(handEdgeStep);
+    }
+    function handClear(h) {
+      if (h.raf) { cancelAnimationFrame(h.raf); h.raf = 0; }
+      handSpot(h, null);
+      document.querySelectorAll(".cc-drop-ok,.cc-drop-dim").forEach(el => el.classList.remove("cc-drop-ok", "cc-drop-dim"));
+      h.card.classList.remove("cc-hand-lift");
+      snapOn(document.getElementById("pv-table"));
+    }
+    // The finger lifted. true: handled here (the move, the play, or a word on
+    // why not); false: let the drop fall where it is (the Pool, a lane's own
+    // "why not", nothing at all).
+    function handEnd(x, y) {
+      const h = hd; hd = null;
+      if (!h) return false;
+      handMove(x, y);
+      const spot = h.spot;
+      handClear(h);
+      if (h.mode === "hand") {
+        const d = _handRenderData;
+        if (h.to !== h.from && d && d.me) {
+          const order = handOrderFor(handOrderKeyFor(d.me));
+          const at = order.indexOf(h.entryUid);
+          if (at >= 0) {
+            order.splice(at, 1);
+            order.splice(Math.min(h.to, order.length), 0, h.entryUid);
+          }
+          _handRenderKey = "";
+          try { renderHand(d.me, d.actions, d.mustDiscard, d.discardExcess); } catch (_) {}
+        } else {
+          try { applyHandLayout(-1); } catch (_) {}
+        }
+        const home = document.querySelector(`#pv-hand .pv-hand-card[data-entry-uid="${h.entryUid}"]`);
+        landGhost(home && home.getBoundingClientRect());
+        return true;
+      }
+      if (h.moved) { try { applyHandLayout(-1); } catch (_) {} }
+      if (spot) {
+        const r = spot.el.getBoundingClientRect();
+        fire("dragover", spot.el, r.left + r.width / 2, r.top + r.height / 2);
+        fire("drop", spot.el, r.left + r.width / 2, r.top + r.height / 2);
+        landGhost(r);
+        return true;
+      }
+      // Over an Ocean it cannot go on (but not on one of its own "+" spots,
+      // which say why themselves): say so, rather than spring back in silence.
+      const under = document.elementFromPoint(x, y);
+      // (The open water answers a wrong card itself, through its own drop.)
+      const hub = under && under.closest && !under.closest(".pv-lane-slot") ? under.closest("#pv-my-board .pv-ocean-hub") : null;
+      if (hub && _viewerCanActNow()) {
+        const name = (() => { const e = handEntryMap.get(h.entryUid), f = _entryFirstFace(e) || {}; return String(f.name || "").trim(); })();
+        // An Ocean card goes only on the open water: say that, in the words
+        // the game already uses for it, not that this Ocean refused it.
+        const anOcean = h.spots.length > 0 && h.spots.every(s => s.el.id === "pv-ocean-drop-zone");
+        showToast(!h.spots.length ? _blockedPlayMessage(h.entryUid, h.faceUid)
+          : anOcean ? "This Ocean goes in the Ocean drop zone."
+          : `${name || "That card"} can't go on this Ocean. Drop it on one that glows.`, "warn");
+        return true;
+      }
+      return false;
+    }
+    function handCancel() {
+      const h = hd; hd = null;
+      if (!h) return;
+      handClear(h);
+      try { applyHandLayout(-1); } catch (_) {}
+    }
+    // The element under the finger hears the drag, as it would under a
+    // mouse: entered, passed over, and left when the finger goes elsewhere.
+    function dragOver(over, x, y) {
+      if (over !== lastTarget) {
+        if (lastTarget) fire("dragleave", lastTarget, x, y);
+        if (over) fire("dragenter", over, x, y);
+        lastTarget = over;
+      }
+      if (over) fire("dragover", over, x, y);
+    }
+    // What is under the finger, unless it is on this player's own reef, where
+    // a hand card finds its spots through handMove instead. (The Pool is in
+    // #pv-table too, so the line is the board, not the table.)
+    function offReef(x, y) {
+      const el = document.elementFromPoint(x, y), b = document.getElementById("pv-my-board");
+      return el && !(b && b.contains(el)) ? el : null;
+    }
+
     function reset() {
+      handCancel();
       disarmHold();
       if (!panRaf) snapOn(panBox);   // a cancelled pan must not leave snapping off
       src = null; dt = null; started = false; lastTarget = null; touchId = null;
@@ -22333,8 +22601,14 @@
       if (panning && touches.length > 1) { reset(); return; }
       if (src || !mobileActive() || touches.length !== 1) return;
       const t = touches[0];
-      const d = closestDraggable(t.target);
+      let d = closestDraggable(t.target);
       if (!d) return;
+      // In the fan, the card under the finger is the one the game's own hit
+      // test names (the same one a tap picks up), not whichever tilted box
+      // the browser found there.
+      if (d.classList.contains("pv-hand-card")) {
+        try { d = _handCardAt(t.clientX, t.clientY) || d; } catch (_) {}
+      }
       src = d; startX = t.clientX; startY = t.clientY; started = false; touchId = t.identifier;
       // Card among the oceans on a board with more to show? Then this gesture is
       // still undecided: a vertical swipe scrolls, a hold arms the drag.
@@ -22388,18 +22662,35 @@
         disarmHold();
         started = true;
         dt = makeDT();
-        fire("dragstart", src, t.clientX, t.clientY);
+        const fromHand = src.classList.contains("pv-hand-card");
+        // Where the finger LANDED: the game aims its drag at that card, not
+        // at whatever the finger had slid onto by the time it counted as one.
+        fire("dragstart", src, fromHand ? startX : t.clientX, fromHand ? startY : t.clientY);
+        // A card picked up by a tap on the thumb dock is put down: this finger
+        // is doing the play now, one way at a time. (Not while paying: those
+        // taps are choosing the payment.) After the dragstart, which aims by
+        // where the cards are now; putting it down can widen the hand.
+        let paying = false;
+        try { paying = !!pendingPayAction; } catch (_) {}   // (test_board_scroll.js runs this shim alone)
+        if (fromHand && !paying) {
+          try { if (window.__ccThumb && window.__ccThumb.on()) window.__ccThumb.clear(); } catch (_) {}
+        }
         makeGhost(src, t.clientX, t.clientY);
+        if (fromHand) hd = handBegin(src);
       }
       e.preventDefault(); // own the gesture now (no page scroll while dragging)
       moveGhost(t.clientX, t.clientY);
-      const over = document.elementFromPoint(t.clientX, t.clientY); // ghost is pointer-events:none
-      if (over !== lastTarget) {
-        if (lastTarget) fire("dragleave", lastTarget, t.clientX, t.clientY);
-        if (over) fire("dragenter", over, t.clientX, t.clientY);
-        lastTarget = over;
+      let over;
+      if (hd) {
+        handMove(t.clientX, t.clientY);
+        // Off the hand and off the reef, what is under the finger answers the
+        // drag itself, as it always has: the Pool lights up for a card it can
+        // take as a discard. The hand and the reef answer through handMove.
+        over = hd.mode === "reef" && !hd.spot ? offReef(t.clientX, t.clientY) : null;
+      } else {
+        over = document.elementFromPoint(t.clientX, t.clientY); // ghost is pointer-events:none
       }
-      if (over) fire("dragover", over, t.clientX, t.clientY);
+      dragOver(over, t.clientX, t.clientY);
     }, { passive: false });
 
     function endHandler(e) {
@@ -22414,7 +22705,9 @@
         return;
       }
       if (!started) { reset(); return; } // was a tap, let the native click / tap-to-place run
-      if (t) {
+      const handled = hd ? handEnd(t ? t.clientX : startX, t ? t.clientY : startY) : false;
+      if (handled) dragOver(null, t ? t.clientX : startX, t ? t.clientY : startY);   // what lit up goes dark
+      if (t && !handled) {
         const over = document.elementFromPoint(t.clientX, t.clientY);
         if (over) { fire("dragover", over, t.clientX, t.clientY); fire("drop", over, t.clientX, t.clientY); }
       }
@@ -23676,6 +23969,14 @@
       ht.style.display = lbl ? "" : "none";
     }
     ov.classList.add("open");
+    // Each animal starts at the top of its words. On a phone held sideways
+    // a long fact scrolls between the name and the pinned buttons, and the
+    // fade at its foot says so.
+    const body = ov.querySelector(".au-body");
+    if (body) { body.scrollTop = 0; _auMoreHint(body); }
+  }
+  function _auMoreHint(body){
+    if (body) body.classList.toggle("au-more", body.scrollHeight - body.clientHeight - body.scrollTop > 4);
   }
   function _closeAnimalUnlock(){
     const ov = document.getElementById("animal-unlock-overlay");
@@ -23704,6 +24005,15 @@
       _closeAnimalUnlock();
     });
     if (no) no.addEventListener("click", () => _closeAnimalUnlock());
+    const body = document.querySelector("#animal-unlock-overlay .au-body");
+    if (body) {
+      body.addEventListener("scroll", () => _auMoreHint(body), { passive: true });
+      // Turned or resized while it is up: the words may fit now, or not.
+      window.addEventListener("resize", () => {
+        const ov = document.getElementById("animal-unlock-overlay");
+        if (ov && ov.classList.contains("open")) _auMoreHint(body);
+      });
+    }
   })();
   window.__fishQueueAnimalUnlock = _queueAnimalUnlock;
   window.__fishShowAnimalUnlocks = () => { if (_pendingAnimalUnlocks.length) _showNextAnimalUnlock(); };

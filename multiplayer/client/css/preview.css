@@ -7358,6 +7358,20 @@
       border-radius: 8px;
       will-change: transform;
     }
+    /* A hand card moved by a finger (setupTouchDrag): every Ocean it can go
+       on glows and the rest step back, as when a card is tapped; the one the
+       finger is over glows brighter and its spot lights up (.drag-over); and
+       in the hand it shows faintly in the place it will drop into, the other
+       cards moved aside for it. */
+    .pv-ocean-hub.cc-drop-ok, #pv-ocean-drop-zone.cc-drop-ok {
+      border-radius: 18px;
+      box-shadow: 0 0 0 2px rgba(232,179,74,.9), 0 0 18px 4px rgba(232,179,74,.42) !important;
+    }
+    .pv-ocean-hub.cc-drop-here, #pv-ocean-drop-zone.cc-drop-here {
+      box-shadow: 0 0 0 3px #e8b34a, 0 0 26px 8px rgba(232,179,74,.62) !important;
+    }
+    .pv-ocean-hub.cc-drop-dim { opacity: .45; filter: saturate(.55); transition: opacity .15s, filter .15s; }
+    .pv-hand-card.cc-hand-lift { opacity: .3 !important; }
 
     /* ══ NARROW IN-GAME LAYOUT (phones, and any window too narrow for the
           desktop table) ════════════════════════════════════════════════════
@@ -7880,60 +7894,135 @@
       50%      { box-shadow: 0 0 0 3px rgba(34,216,248,.65), 0 0 26px rgba(34,216,248,.55); }
     }
 
-    /* ── Post-game animal unlock screen ─────────────────────────── */
+    /* ── New animal unlocked (#animal-unlock-overlay) ───────────── */
+    /* 2026-12-29: "when you get an avatar in the game when you are on
+       mobile the option to equip it or just acknowledge it goes off the
+       screen". It was a 540px column (a 210px picture over every line of
+       its words) centred in a screen it could not scroll, so on a phone
+       held sideways (304 to 356px tall) both buttons sat 57 to 92px below
+       the glass and the picture's top above it. Now the card is never
+       taller than the screen: the question and both buttons are pinned to
+       its foot, the words between them scroll when they must (a fade says
+       there is more), the picture shrinks with the height, and on a short,
+       wide screen it stands beside the words instead of over them. It
+       wears the reef's look, like #undo-pop and #ccr-modal (shell cream,
+       navy ink, a gold edge, Play Card's blue for Equip Now), not the dark
+       navy slab with sweeping waves it was. */
     #animal-unlock-overlay {
       position: fixed; inset: 0; z-index: 9500; display: none;
-      align-items: center; justify-content: center; padding: 24px;
-      background: rgba(2,10,24,.93); overflow: hidden;
+      align-items: center; justify-content: center;
+      padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+               max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      background: rgba(26,45,90,.42);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      -webkit-tap-highlight-color: transparent;
     }
-    #animal-unlock-overlay.open { display: flex; }
-    .au-wave {
-      position: absolute; left: -10%; right: -10%; height: 280px;
-      background: radial-gradient(ellipse at 50% 0%, rgba(34,216,248,.30), transparent 70%);
-      pointer-events: none; animation: au-wave-sweep 2.8s ease-in-out infinite;
-    }
-    .au-wave.w2 { animation-delay: 1.4s; opacity: .7; }
-    @keyframes au-wave-sweep {
-      0%   { transform: translateY(-300px); opacity: 0; }
-      35%  { opacity: 1; }
-      100% { transform: translateY(115vh); opacity: 0; }
-    }
+    #animal-unlock-overlay.open { display: flex; animation: ccr-fade .2s ease both; }
     .au-card {
-      position: relative; z-index: 2; text-align: center;
-      max-width: 390px; width: 100%;
-      display: flex; flex-direction: column; align-items: center; gap: 10px;
-      animation: au-pop .55s cubic-bezier(.2,.9,.3,1.3);
+      position: relative; box-sizing: border-box;
+      width: min(400px, 100%); max-height: 100%;
+      display: flex; flex-direction: column; align-items: center;
+      background: linear-gradient(165deg, var(--cr-cream) 0%, #f8ebd4 58%, #f1ddbd 100%);
+      border: 2px solid rgba(232,179,74,.72); border-radius: 22px;
+      box-shadow: 0 18px 60px rgba(26,45,90,.38), inset 0 1px 0 rgba(255,255,255,.7);
+      color: var(--cr-ink); font-family: "Nunito", sans-serif; text-align: center;
+      overflow: hidden;
+      animation: ccr-pop .46s cubic-bezier(.2,1.3,.35,1) both;
     }
-    @keyframes au-pop { from { transform: scale(.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-    .au-eyebrow { color: #22d8f8; letter-spacing: .18em; font-size: .72rem; font-weight: 800; text-transform: uppercase; }
-    .au-animal-wrap { position: relative; width: 210px; height: 210px; display: flex; align-items: center; justify-content: center; }
-    .au-glow {
-      position: absolute; inset: -6%; border-radius: 50%;
-      background: radial-gradient(circle, rgba(34,216,248,.55), rgba(47,126,224,.22) 45%, transparent 70%);
-      filter: blur(6px); animation: au-glow-pulse 3.4s ease-in-out infinite;
+    /* The critter's own art on a disc of pale water, sized by the screen's
+       height so the words keep their room. */
+    .au-animal-wrap {
+      --au-vh: 100vh;
+      flex: 0 0 auto; position: relative; box-sizing: border-box;
+      width: clamp(84px, calc(var(--au-vh) - 430px), 200px);
+      height: clamp(84px, calc(var(--au-vh) - 430px), 200px);
+      margin: 16px 0 4px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 40%, #fff 0%, #e6f4f8 52%, var(--cr-aqua) 100%);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px rgba(232,179,74,.72), 0 8px 22px rgba(21,50,92,.2);
     }
-    @keyframes au-glow-pulse { 0%,100% { transform: scale(.9); opacity: .8; } 50% { transform: scale(1.1); opacity: 1; } }
+    /* Safari's toolbars come and go; the height under them is what counts. */
+    @supports (height: 100dvh) { .au-animal-wrap { --au-vh: 100dvh; } }
     .au-animal-wrap img {
-      position: relative; z-index: 2; width: 80%; height: 80%; object-fit: contain;
-      filter: drop-shadow(0 10px 24px rgba(0,0,0,.5)); animation: au-float 3s ease-in-out infinite;
+      width: 84%; height: 84%; object-fit: contain;
+      filter: drop-shadow(0 6px 10px rgba(21,50,92,.28));
+      animation: au-float 3s ease-in-out infinite;
     }
-    @keyframes au-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
-    .au-name { font-family: 'Cinzel', serif; font-size: 1.5rem; font-weight: 800; color: #fff; }
-    .au-species { font-size: .7rem; color: rgba(170,200,235,.7); text-transform: uppercase; letter-spacing: .12em; margin-top: -4px; }
-    .au-facts { font-size: .85rem; color: rgba(200,225,255,.85); line-height: 1.5; }
+    @keyframes au-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+    .au-main { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+    .au-body {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      padding: 8px 18px 10px;
+    }
+    .au-body.au-more {
+      -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+              mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+    }
+    .au-eyebrow {
+      display: inline-block; padding: 3px 12px; border-radius: 999px;
+      background: #fbe7b4; border: 1px solid rgba(200,147,32,.5);
+      color: var(--cr-gold-ink); font-size: 11px; font-weight: 900;
+      letter-spacing: .12em; text-transform: uppercase;
+    }
+    .au-name {
+      margin-top: 6px; font-family: "Cinzel", serif; font-weight: 800;
+      font-size: 1.4rem; line-height: 1.15; letter-spacing: .5px; color: var(--cr-navy);
+    }
+    .au-species {
+      margin-top: 2px; font-size: 11px; font-weight: 800; color: var(--cr-teal-deep);
+      text-transform: uppercase; letter-spacing: .12em;
+    }
+    .au-facts { margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: #36557c; font-weight: 600; }
     .au-howto {
-      width: 100%; box-sizing: border-box; margin-top: 2px;
-      background: rgba(120,80,255,.12); border: 1px solid rgba(120,80,255,.3);
-      border-radius: 12px; padding: 10px 13px;
-      font-size: .82rem; color: #dcd2ff; line-height: 1.45; text-align: center;
+      margin-top: 10px; padding: 8px 12px; border-radius: 14px;
+      background: var(--cr-surface-sub); border: 1px solid rgba(95,179,214,.35);
+      font-size: 12.8px; line-height: 1.4; color: var(--cr-ink); font-weight: 700;
     }
     .au-howto .au-howto-label {
-      display: block; font-size: .68rem; font-weight: 900; letter-spacing: .06em;
-      text-transform: uppercase; color: #b39aff; margin-bottom: 3px;
+      display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 900;
+      letter-spacing: .08em; text-transform: uppercase; color: var(--cr-teal-deep);
     }
-    .au-q { font-size: .95rem; color: #fff; font-weight: 700; margin-top: 6px; }
-    .au-btn-row { display: flex; gap: 12px; width: 100%; margin-top: 4px; }
-    .au-btn-row .pv-btn { flex: 1; }
+    .au-foot {
+      flex: 0 0 auto; padding: 10px 16px 14px;
+      border-top: 1px solid rgba(200,147,32,.28);
+      background: linear-gradient(180deg, rgba(241,221,189,0), rgba(241,221,189,.55));
+    }
+    .au-q { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: var(--cr-navy); }
+    .au-btn-row { display: flex; gap: 10px; }
+    .au-btn-row button {
+      flex: 1 1 0; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 12px;
+      font-family: "Nunito", sans-serif; font-size: 15px; font-weight: 800; letter-spacing: .2px;
+      cursor: pointer; transition: transform .12s, box-shadow .15s, filter .15s;
+    }
+    #au-btn-no { background: rgba(255,255,255,.88); border: 1.5px solid rgba(95,179,214,.55); color: var(--cr-navy); }
+    #au-btn-yes {
+      background: linear-gradient(135deg, var(--cr-teal), #3a8fb5); border: 1.5px solid rgba(58,143,181,.6);
+      color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.18);
+    }
+    @media (hover: hover) {
+      #au-btn-no:hover { background: #fff; border-color: var(--cr-teal); transform: translateY(-1px); }
+      #au-btn-yes:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(95,179,214,.5); filter: brightness(1.06); }
+    }
+    .au-btn-row button:focus-visible { outline: 3px solid var(--cr-gold); outline-offset: 2px; }
+    /* A short screen wider than it is tall (any phone held sideways, a
+       laptop's low window): the picture stands at the left, the words and
+       the buttons beside it. */
+    @media (max-height: 560px) and (min-aspect-ratio: 5/4) {
+      .au-card { flex-direction: row; align-items: stretch; width: min(700px, 100%); text-align: left; }
+      .au-animal-wrap {
+        align-self: center; margin: 14px 4px 14px 18px;
+        width: clamp(96px, calc(var(--au-vh) - 120px), 210px);
+        height: clamp(96px, calc(var(--au-vh) - 120px), 210px);
+      }
+      .au-main { min-width: 0; }
+      .au-body { padding: 14px 18px 8px 14px; }
+      .au-foot { padding: 10px 18px 12px 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #animal-unlock-overlay.open, .au-card, .au-animal-wrap img { animation: none; }
+    }
 
     .auth-err { color: var(--red); font-size: 12px; text-align: center; min-height: 16px; }
     .auth-ok  { color: var(--green); font-size: 12px; text-align: center; min-height: 16px; }
@@ -19023,7 +19112,12 @@ html.cc-td {
   --td-R: calc(var(--td-sr) + var(--td-edge));
   --td-Y0: calc(var(--td-st) + var(--td-top));
   --td-C0: calc(var(--td-L) + var(--td-tray) + 6px);
-  --td-C1: calc(var(--td-R) + var(--td-dock) + 6px);
+  /* The rail's inner edge, and the middle column's right edge (the reef and
+     the hand), which is the same place until a card is picked up or paid for:
+     then its panel stands beside the rail and the column makes room for it
+     (.td-side). The Pool never moves for it. */
+  --td-rail-x: calc(var(--td-R) + var(--td-dock) + 6px);
+  --td-C1: var(--td-rail-x);
   --td-panel: linear-gradient(176deg, rgba(254,245,230,.96) 0%, rgba(243,228,203,.95) 100%);
   --td-panel-edge: 1px solid rgba(200,147,32,.38);
   --td-panel-lift: 0 6px 18px rgba(8,30,55,.20), inset 0 1px 0 rgba(255,255,255,.7);
@@ -19433,9 +19527,11 @@ html.cc-td.td-draw-now .pv-deck-pile {
   border-color: #c89320; background: linear-gradient(140deg, #fff3d6, #f6dc9a);
   box-shadow: 0 0 0 2px rgba(232,179,74,.55);
 }
-/* While a card is picked up or paid for, its panel stands here instead. */
-html.cc-td.td-st-card #pv-center-strip,
-html.cc-td.td-st-pay #pv-center-strip { visibility: hidden; }
+/* The Pool and the Deck stay on screen the whole game. A card picked up or
+   paid for has its panel beside the rail instead (section 6): standing in the
+   Pool's place, it hid the Pool every time a card was tapped, and a payment
+   the turn had left behind hid it for good ("the pool still turns invisible",
+   2026-12-29). Nothing on the dock hides #pv-center-strip. */
 
 /* ── 3. Your Oceans: one row, paged sideways ───────────────────────── */
 html.cc-td #pv-table {
@@ -19649,14 +19745,17 @@ html.cc-td .td-pressed { filter: brightness(.86); }
    even while you were picking cards to pay with. */
 html.cc-td #pv-play-again-callout { display: none !important; }
 
-/* ── 6. The card you picked up, and paying for it (the tray's place) ─ */
+/* ── 6. The card you picked up, and paying for it (beside the rail) ── */
 /* The payment band is named first: test_discard_text_above_bar.js reads the
    computer table's height for it (60) off the last "#pv-payment-mode-bar {"
-   rule, and this one stands in the Pool's place, away from the hand. */
+   rule. On the dock it is a panel the size of the Pool's tray, standing
+   between the reef and the rail, next to the big button that finishes what
+   it describes; the reef and the hand step aside for it (--td-C1 in .td-side)
+   and the Pool stays where it is. */
 html.cc-td #pv-payment-mode-bar,
 html.cc-td #pv-game > #td-cardbar {
   position: fixed; z-index: 96;
-  left: var(--td-L); top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px);
+  left: auto; right: var(--td-rail-x); top: calc(var(--td-Y0) + 6px); bottom: calc(var(--td-sb) + 6px);
   width: var(--td-tray); box-sizing: border-box; margin: 0;
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px;
   padding: 8px 7px; border-radius: 16px;
@@ -19666,6 +19765,12 @@ html.cc-td #pv-game > #td-cardbar {
 }
 html.cc-td #td-cardbar::-webkit-scrollbar, html.cc-td #pv-payment-mode-bar::-webkit-scrollbar { display: none; }
 html.cc-td #pv-game > #td-cardbar.on { display: flex; }
+/* The pay panel is up only while this player is paying: a play staged on a
+   turn that has gone (its inline display:flex is the computer table's) is
+   never left standing over the table. */
+html.cc-td:not(.td-st-pay) #pv-payment-mode-bar { display: none !important; }
+/* The middle column makes room for the panel. */
+html.cc-td.td-side { --td-C1: calc(var(--td-rail-x) + var(--td-tray) + 6px); }
 html.cc-td #pv-payment-mode-bar .pay-copy,
 html.cc-td #pv-payment-confirm-btn,
 html.cc-td #pv-payment-cancel-btn { display: none !important; }
@@ -19783,9 +19888,9 @@ html.cc-td #ig-challenge-panel {
    screen, message box and all. The !important beats the inline position a
    drag (or one made before this table was on) leaves behind. */
 html.cc-td #pv-chat-panel {
-  right: var(--td-C1) !important; left: auto !important;
+  right: var(--td-rail-x) !important; left: auto !important;
   bottom: calc(var(--td-sb) + 6px) !important; top: calc(var(--td-Y0) + 6px) !important;
-  height: auto; max-height: none; width: min(380px, calc(100vw - var(--td-C0) - var(--td-C1)));
+  height: auto; max-height: none; width: min(380px, calc(100vw - var(--td-C0) - var(--td-rail-x)));
 }
 html.cc-td #pv-chat-hdr { cursor: default; touch-action: manipulation; }
 /* A tap anywhere off Messages or Friend Messages closes it (thumb-dock.js
@@ -19803,7 +19908,7 @@ html.cc-td #td-drawer-scrim { z-index: 9699; background: rgba(8,30,55,.28); }
    Menu; Messages itself closes it). Only a tap on the table closes it. When
    this layer covered them too, the first tap on any of them only closed the
    chat, which a player reads as a button that did not work. */
-html.cc-td.td-chat-open #td-chat-scrim { top: var(--td-Y0); right: var(--td-C1); }
+html.cc-td.td-chat-open #td-chat-scrim { top: var(--td-Y0); right: var(--td-rail-x); }
 /* On the dock Messages is this game's chat and nothing else (pvcGameOnly in
    preview-app.js), so there is no list of other chats to go back to. */
 html.cc-td #pv-chat-back { display: none !important; }
