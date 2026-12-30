@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/learn-and-dive/">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#bcdde6">
+<title>Learn and Dive - Currents and Critters</title>
+<meta name="description" content="Learn and Dive is a free Currents and Critters ocean game for kids 6 and up. Start as a tiny mullet under the pier, gulp plankton, grow into bigger sea animals, and read a real fun fact about every one. Plays in your browser and saves on your device.">
+<link rel="canonical" href="https://currentsandcritters.com/learn-and-dive/">
+<link rel="icon" href="/assets/logo-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@800;900&family=Nunito:wght@700;800;900&display=swap">
+<link rel="stylesheet" href="src/ui/style.css">
+</head>
+<body>
+<div id="game" aria-label="Learn and Dive game area. Move with the arrow keys, or point where you want to swim."></div>
+<div id="ui"></div>
+<div id="loading" class="loading" role="status">
+  <p class="brand">Currents and Critters</p>
+  <h1>Learn <span>and</span> Dive</h1>
+  <div class="load-bar"><div id="load-fill"></div></div>
+  <noscript><p>Learn and Dive needs JavaScript turned on.</p></noscript>
+</div>
+<script src="vendor/phaser.min.js"></script>
+<script>window.GULP_SITE = true; /* the website copy: no leaderboard (src/core/board.js) */</script>
+<script src="src/data/config.js"></script>
+<script src="src/data/roster.js"></script>
+<script src="src/data/facts.js"></script>
+<script src="src/core/names.js"></script>
+<script src="src/core/state.js"></script>
+<script src="src/core/audio.js"></script>
+<script src="src/core/board.js"></script>
+<script src="src/ui/hud.js"></script>
+<script src="src/game/textures.js"></script>
+<script src="src/game/pier.js"></script>
+<script src="src/game/fx.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Play - Currents and Critters</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="description" content="Pick a game: Learn and Dive, the Currents and Critters video game for ages 6 and up, or the Currents and Critters card game for ages 10 and up. Both are free to play online."/>
+<link rel="canonical" href="https://currentsandcritters.com/play"/>
+<link rel="icon" href="/assets/logo-icon.svg"/>
+<meta name="theme-color" content="#bcdde6"/>
+<meta property="og:type" content="website"/>
+<meta property="og:site_name" content="Currents and Critters"/>
+<meta property="og:title" content="Play Currents and Critters"/>
+<meta property="og:description" content="Learn and Dive, the video game for ages 6 and up, or the card game for ages 10 and up. Free to play online."/>
+<meta property="og:url" content="https://currentsandcritters.com/play"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@800;900&family=Nunito:wght@700;800;900&display=swap"/>
+<!--
+  /play: the door to both games. Left, Learn and Dive (the video game, /learn-and-dive/, ages 6+). Right, the card
+  game (play.currentsandcritters.com, ages 10+). Each half is one big link. The line between them lights up in the
+  colour of the game the pointer (or keyboard focus, or a finger) is on: sea cyan for Learn and Dive, card gold for
+  the card game. Under 900px wide the halves stack and the line runs across.
+
+  The look is the games' own (their --cr-* reef tokens, Cinzel and Nunito), so this page feels like the first
+  screen of the game you pick. Real art only: the Kelp Garden painting and the five animals you grow through in
+  Learn and Dive, the table painting and three real cards from the card game. Nothing is drawn over the paintings.
+  Player-facing text: no emoji, no em dashes (test_play_chooser.js checks both).
+-->
+<style>
+  :root{
+    --cream:#fef5e6;--card:#fffaf1;--aqua:#bcdde6;--deep:#2c5a8a;--ink:#15325c;--soft:#4a6f94;
+    --gold:#e8b34a;--gold-hi:#ffd25a;
+    --sea:#2fc8f0;--sea-hi:#bdf1ff;          /* Learn and Dive's light */
+    --sun:#ffc23d;--sun-hi:#fff0b8;          /* the card game's light  */
+    --safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+    --s:min(1vw,1.6vh);                      /* art sizes follow the shorter side, so a short laptop fits */
+    color-scheme:light;
+  }
+  *{box-sizing:border-box}
+  html{background:var(--aqua)}
+  body{margin:0;color:var(--ink);font:700 17px/1.5 Nunito,"Trebuchet MS",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* ---------- the two halves ---------- */
+  .split{position:relative;display:grid;grid-template-columns:1fr 1fr;min-height:100vh;min-height:100svh}
+  .door{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;align-items:center;
+    padding:calc(96px + var(--safe-t)) clamp(20px,4vw,56px) calc(clamp(24px,4.5vh,56px) + var(--safe-b));
+    color:var(--ink);text-decoration:none;outline:none;cursor:pointer}
+  .scene{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;
+    transition:transform .7s cubic-bezier(.2,.7,.2,1),filter .4s}
+  /* the game's Kelp Garden: open sunlit water, kelp along the left edge, so the animals swim in clear water */
+  .dive .scene{object-position:10% 50%}
+  .cards .scene{object-position:50% 60%}
+  .door:hover .scene,.door:focus-visible .scene{transform:scale(1.035)}
+  .split[data-lit="dive"] .cards .scene,.split[data-lit="cards"] .dive .scene{filter:saturate(.72) brightness(.97)}
+
+  /* the real art in the middle of each half */
+  .art{flex:1;display:flex;align-items:center;justify-content:center;width:100%;padding:4px 0 clamp(16px,3vh,28px)}
+  .chain{display:flex;align-items:center;gap:clamp(2px,.8vw,12px);margin:0;padding:0;list-style:none}
+  .chain li{display:block;transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+  .chain img{display:block;height:auto;filter:drop-shadow(0 10px 10px rgba(21,50,92,.22))}
+  .chain .flip img{scale:-1 1}  /* turned with `scale`, so the nudge below (on the li) still goes forward */
+  .chain li:nth-child(1) img{width:min(72px,calc(var(--s)*5))}
+  .chain li:nth-child(2) img{width:min(90px,calc(var(--s)*6.2))}
+  .chain li:nth-child(3) img{width:min(112px,calc(var(--s)*7.6))}
+  .chain li:nth-child(4) img{width:min(142px,calc(var(--s)*9.6))}
+  .chain li:nth-child(5) img{width:min(196px,calc(var(--s)*13.2))}
+  .door:hover .chain li,.door:focus-visible .chain li{transform:translateX(10px)}
+  .chain li:nth-child(2){transition-delay:.03s} .chain li:nth-child(3){transition-delay:.06s}
+  .chain li:nth-child(4){transition-delay:.09s} .chain li:nth-child(5){transition-delay:.12s}
+
+  .fan{position:relative;width:min(400px,calc(var(--s)*27));aspect-ratio:5/3.6}
+  .fan img{position:absolute;left:50%;bottom:0;width:38%;height:auto;border-radius:6%;transform-origin:50% 110%;
+    box-shadow:0 14px 26px rgba(21,50,92,.28),0 2px 4px rgba(21,50,92,.2);
+    transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+  .fan img:nth-child(1){transform:translateX(-50%) rotate(-14deg) translateX(-34%)}
+  .fan img:nth-child(2){transform:translateX(-50%) translateY(-6%);z-index:1}
+  .fan img:nth-child(3){transform:translateX(-50%) rotate(14deg) translateX(34%)}
+  .door:hover .fan img:nth-child(1),.door:focus-visible .fan img:nth-child(1){transform:translateX(-50%) rotate(-20deg) translateX(-46%)}
+  .door:hover .fan img:nth-child(2),.door:focus-visible .fan img:nth-child(2){transform:translateX(-50%) translateY(-11%)}
+  .door:hover .fan img:nth-child(3),.door:focus-visible .fan img:nth-child(3){transform:translateX(-50%) rotate(20deg) translateX(46%)}
+
+  /* the cream panel under the art: the games' own panel, navy edge and a hard navy shadow */
+  .info{position:relative;width:min(540px,100%);container-type:inline-size;text-align:center;
+    padding:clamp(26px,3.6vh,32px) clamp(18px,2.2vw,28px) clamp(16px,2.4vh,22px);
+    background:rgba(255,250,241,.97);border:3px solid var(--ink);border-radius:28px;
+    box-shadow:0 6px 0 var(--ink),0 22px 44px rgba(21,50,92,.2);
+    transition:transform .25s cubic-bezier(.2,.7,.2,1),box-shadow .25s}
+  .door:hover .info,.door:focus-visible .info{transform:translateY(-5px);box-shadow:0 11px 0 var(--ink),0 30px 54px rgba(21,50,92,.24)}
+  .age{position:absolute;top:0;left:50%;transform:translate(-50%,-55%);margin:0;padding:5px 16px 6px;border-radius:99px;
+    background:var(--ink);color:var(--cream);font-size:15px;font-weight:900;line-height:1.2;white-space:nowrap;letter-spacing:.02em}
+  /* both titles share one size on a wide screen: the size at which the longer one, Currents and Critters, just fits
+     (it is 12.1 times its font size wide; Learn and Dive is 7.5). On phones each title fits its own panel. */
+  .name{margin:0;font:900 clamp(26px,2.7vw,40px)/1.04 Cinzel,Georgia,serif;font-size:min(42px,7.9cqi);color:var(--ink);
+    text-shadow:0 3px 0 var(--gold),0 8px 20px rgba(21,50,92,.18);white-space:nowrap}
+  .name span{font-size:.58em;vertical-align:.12em;margin:0 .06em}
+  .kind{margin:8px 0 0;font-size:15px;font-weight:900;color:var(--deep)}
+  .pitch{margin:clamp(8px,1.4vh,12px) auto 0;max-width:34ch;font-size:16.5px;font-weight:700;line-height:1.5;color:var(--ink)}
+  .cta{display:inline-flex;align-items:center;justify-content:center;min-height:56px;margin-top:clamp(12px,2vh,18px);padding:10px 30px;
+    border-radius:99px;border:3px solid var(--ink);font-size:19px;font-weight:900;color:var(--ink);
+    box-shadow:0 4px 0 var(--ink);transition:transform .08s,box-shadow .08s,filter .2s}
+  .dive .cta{background:var(--sea)}
+  .cards .cta{background:var(--gold-hi)}
+  .door:hover .cta{filter:brightness(1.06)}
+  .door:active .cta{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+  .door:focus-visible .cta{outline:4px solid var(--ink);outline-offset:4px}
+  .fine{margin:clamp(8px,1.4vh,12px) 0 0;font-size:13.5px;font-weight:800;color:var(--soft)}
+
+  /* ---------- the line between them ---------- */
+  .divider{position:absolute;top:0;bottom:0;left:50%;width:0;z-index:3;pointer-events:none}
+  .line{position:absolute;top:0;bottom:0;left:-3px;width:6px;overflow:hidden;
+    background:var(--card);box-shadow:0 0 0 2px var(--ink);
+    transform-origin:50% 0;animation:draw 1s cubic-bezier(.3,.7,.2,1) .1s both;
+    transition:background .3s,box-shadow .3s}
+  .line::after{content:"";position:absolute;left:0;right:0;top:0;height:28%;opacity:0;
+    background:linear-gradient(transparent,#fff 45%,#fff 55%,transparent)}
+  /* the light spilling from the line into the game it points at: inside that half, under its art and panel */
+  .door::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;width:min(260px,18vw);opacity:0;transition:opacity .35s;pointer-events:none}
+  .dive::before{right:0;background:linear-gradient(to left,rgba(225,250,255,.9),rgba(120,225,255,.45) 30%,rgba(47,200,240,0))}
+  .cards::before{left:0;background:linear-gradient(to right,rgba(255,214,110,.75),rgba(255,194,61,.25) 45%,rgba(255,194,61,0))}
+  .split[data-lit="dive"] .line{background:linear-gradient(#f2fdff,var(--sea-hi) 30%,var(--sea));
+    box-shadow:0 0 0 2px var(--ink),0 0 16px 5px #7fe3ff,0 0 46px 14px rgba(47,200,240,.7)}
+  .split[data-lit="cards"] .line{background:linear-gradient(var(--sun-hi),var(--sun));
+    box-shadow:0 0 0 2px var(--ink),0 0 14px 4px var(--sun),0 0 40px 10px rgba(255,194,61,.6)}
+  .split[data-lit="dive"] .dive::before,.split[data-lit="cards"] .cards::before{opacity:1}
+  .split[data-lit] .line::after{opacity:.9;animation:flow 1.7s linear infinite}
+  @keyframes draw{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+  @keyframes flow{from{transform:translateY(-100%)}to{transform:translateY(360%)}}
+
+  /* home: the Currents and Critters badge on top of the line (on phones, top left with the name) */
+  .home{position:absolute;z-index:4;top:calc(22px + var(--safe-t));left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;gap:10px;padding:6px;border-radius:20px;text-decoration:none;color:var(--ink);
+    background:var(--card);border:3px solid var(--ink);box-shadow:0 5px 0 var(--ink);transition:box-shadow .3s,transform .08s}
+  .home img{display:block;width:50px;height:50px;border-radius:12px}
+  .home b{display:none;font-size:14.5px;font-weight:900;white-space:nowrap;padding-right:8px}
+  .home:active{transform:translateX(-50%) translateY(3px);box-shadow:0 2px 0 var(--ink)}
+  .home:focus-visible{outline:4px solid var(--gold-hi);outline-offset:3px}
+  .split[data-lit="dive"] .home{box-shadow:0 5px 0 var(--ink),0 0 26px 4px rgba(47,200,240,.75)}
+  .split[data-lit="cards"] .home{box-shadow:0 5px 0 var(--ink),0 0 26px 4px rgba(255,194,61,.8)}
+
+  /* the one moment on arrival: the line draws down from the badge while the animals and cards settle in */
+  .chain img{animation:swim-in .9s cubic-bezier(.2,.7,.2,1) both}
+  .chain li:nth-child(1) img{animation-delay:.15s} .chain li:nth-child(2) img{animation-delay:.22s}
+  .chain li:nth-child(3) img{animation-delay:.29s} .chain li:nth-child(4) img{animation-delay:.36s}
+  .chain li:nth-child(5) img{animation-delay:.43s}
+  .fan{animation:deal .9s cubic-bezier(.2,.7,.2,1) .2s both}
+  @keyframes swim-in{from{opacity:0;translate:-28px 0}to{opacity:1;translate:0 0}}
+  @keyframes deal{from{opacity:0;transform:translateY(24px) scale(.94)}to{opacity:1;transform:none}}
+
+  /* ---------- phones and narrow windows: stacked, the line runs across ---------- */
+  @media (max-width:899px){
+    .split{grid-template-columns:1fr;min-height:0}
+    .door{min-height:0;padding:calc(84px + var(--safe-t)) 16px 34px}
+    .door.cards{padding-top:40px;padding-bottom:calc(36px + var(--safe-b))}
+    .art{flex:none;min-height:0;padding:0 0 26px}
+    .chain li:nth-child(1) img{width:40px} .chain li:nth-child(2) img{width:50px} .chain li:nth-child(3) img{width:62px}
+    .chain li:nth-child(4) img{width:80px} .chain li:nth-child(5) img{width:112px}
+    .fan{width:min(250px,68vw)}
+    .info{padding:28px 18px 18px;border-radius:24px}
+    .dive .name{font-size:min(38px,10.5cqi)}
+    .cards .name{font-size:min(38px,7.9cqi)}
+    .pitch{font-size:15.5px;margin-top:10px}
+    .cta{min-height:54px;margin-top:14px;font-size:18px;padding:10px 26px}
+    .fine{margin-top:10px;font-size:13px}
+    .divider{position:relative;top:auto;bottom:auto;left:auto;width:auto;height:0;grid-row:2}
+    .door.dive{grid-row:1} .door.cards{grid-row:3}
+    .line{top:-3px;bottom:auto;left:0;right:0;width:auto;height:6px;transform-origin:0 50%;animation-name:draw-x}
+    .line::after{top:0;bottom:0;left:0;width:30%;height:auto;background:linear-gradient(90deg,transparent,#fff 45%,#fff 55%,transparent)}
+    .door::before{left:0;right:0;width:auto;height:140px}
+    .dive::before{top:auto;bottom:0;background:linear-gradient(to top,rgba(225,250,255,.9),rgba(120,225,255,.45) 30%,rgba(47,200,240,0))}
+    .cards::before{top:0;bottom:auto;background:linear-gradient(to bottom,rgba(255,214,110,.75),rgba(255,194,61,.25) 45%,rgba(255,194,61,0))}
+    .split[data-lit] .line::after{animation-name:flow-x}
+    .home{left:14px;top:calc(14px + var(--safe-t));transform:none;padding:5px;border-radius:18px}
+    .home:active{transform:translateY(3px)}
+    .home img{width:36px;height:36px;border-radius:9px}
+    .home b{display:block}
+    @keyframes draw-x{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+    @keyframes flow-x{from{transform:translateX(-100%)}to{transform:translateX(360%)}}
+  }
+  @media (max-width:899px) and (min-height:760px){ .door{padding-top:calc(92px + var(--safe-t))} }
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    .door:hover .chain li,.door:focus-visible .chain li{transform:none}
+  }
+</style>
+</head>
+<body>
+<main class="split" id="split">
+  <h1 class="sr">Pick a game to play</h1>
+
+  <a class="door dive" data-side="dive" href="/learn-and-dive/" aria-label="Play Learn and Dive, the Currents and Critters video game, ages 6 and up" aria-describedby="dive-pitch dive-fine">
+    <img class="scene" src="/learn-and-dive/art/world/kelp-garden.webp" alt="" decoding="async" fetchpriority="high"/>
+    <div class="art" aria-hidden="true">
+      <!-- the five animals you grow through at the Pier, smallest to biggest, all swimming the same way -->
+      <ol class="chain">
+        <li class="flip"><img src="/learn-and-dive/art/animals/mullet.webp" alt=""/></li>
+        <li><img src="/learn-and-dive/art/animals/sardine.webp" alt=""/></li>
+        <li><img src="/learn-and-dive/art/animals/bunker.webp" alt=""/></li>
+        <li class="flip"><img src="/learn-and-dive/art/animals/roosterfish.webp" alt=""/></li>
+        <li class="flip"><img src="/learn-and-dive/art/animals/bottlenose-dolphin.webp" alt=""/></li>
+      </ol>
+    </div>
+    <div class="info">
+      <p class="age">Ages 6+</p>
+      <h2 class="name">Learn <span>and</span> Dive</h2>
+      <p class="kind">The Currents and Critters video game</p>
+      <p class="pitch" id="dive-pitch">Start as a tiny mullet under the pier. Gulp plankton, hide from hunters and grow into bigger and bigger sea animals, each with a real fun fact.</p>
+      <span class="cta">Play Learn and Dive</span>
+      <p class="fine" id="dive-fine">Free in your browser. Saves on this device.</p>
+    </div>
+  </a>
+
+  <div class="divider" aria-hidden="true">
+    <span class="line"></span>
+  </div>
+
+  <a class="door cards" data-side="cards" href="https://play.currentsandcritters.com/" aria-label="Play the Currents and Critters card game, ages 10 and up" aria-describedby="cards-pitch cards-fine">
+    <img class="scene" src="/multiplayer/client/game-bg.webp" alt="" decoding="async"/>
+    <div class="art" aria-hidden="true">
+      <div class="fan">
+        <img src="/assets/cards/horizontal_05.png" alt="" width="360" height="504"/>
+        <img src="/assets/cards/ocean_coral_reef.png" alt="" width="882" height="1256"/>
+        <img src="/assets/cards/vertical_07.png" alt="" width="360" height="504"/>
+      </div>
+    </div>
+    <div class="info">
+      <p class="age">Ages 10+</p>
+      <h2 class="name">Currents <span>and</span> Critters</h2>
+      <p class="kind">The card game</p>
+      <p class="pitch" id="cards-pitch">Build ocean ecosystems from real sea critters, chain their powers into big combos, and outscore your friends before the End Game card surfaces.</p>
+      <span class="cta">Play the card game</span>
+      <p class="fine" id="cards-fine">Free online. 2 to 8 players, with friends or bots.</p>
+    </div>
+  </a>
+
+  <a class="home" href="/" aria-label="Currents and Critters home page"><img src="/assets/logo-icon.svg" alt=""/><b>Currents and Critters</b></a>
+</main>
+<script>
+  /* Lights the line in the colour of the game being pointed at, focused or touched. */
+  (function () {
+    var split = document.getElementById('split');
+    function lit(side) { if (side) split.setAttribute('data-lit', side); else split.removeAttribute('data-lit'); }
+    Array.prototype.forEach.call(split.querySelectorAll('.door'), function (door) {
+      var side = door.getAttribute('data-side');
+      door.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') lit(side); });
+      door.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && split.getAttribute('data-lit') === side) lit(null); });
+      door.addEventListener('pointerdown', function () { lit(side); });
+      door.addEventListener('focus', function () { lit(side); });
+      door.addEventListener('blur', function () { if (split.getAttribute('data-lit') === side) lit(null); });
+    });
+    // back from a game: the page may come out of the browser's memory with the last game still lit
+    window.addEventListener('pageshow', function (e) { if (e.persisted) lit(null); });
+  })();
+</script>
+</body>
+</html>

@@ -114,6 +114,14 @@
       "destination": "/launch.html"
     },
     {
+      "source": "/play",
+      "destination": "/play.html"
+    },
+    {
+      "source": "/learn-and-dive",
+      "destination": "/learn-and-dive/index.html"
+    },
+    {
       "source": "/preorder",
       "destination": "/preorder.html"
     },
