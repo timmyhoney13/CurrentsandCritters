@@ -43,12 +43,14 @@
     if (hint) hud.hint(hint, ms || 7000, kind);
     return true;
   }
+  // {use}: how to use the ability, which on a touch screen is the round button (a tap on the water does nothing)
   const ABILITY_HINT = {
-    sardine: 'Click, tap or press the space bar to call the School: hidden in it, no hunter can catch you for a few seconds',
-    bunker: 'Swim fast and straight to filter more plankton',
-    roosterfish: 'Catch sardines and adult mullet. Click, tap or press the space bar to Dash',
-    'bottlenose-dolphin': 'Catch squid, adult mullet and adult bunker down deep. Click, tap or press the space bar to Whistle'
+    sardine: ['School', '{use} to call the School: hidden in it, no hunter can catch you for a few seconds'],
+    bunker: [null, 'Swim fast and straight to filter more plankton'],
+    roosterfish: ['Dash', 'Catch sardines and adult mullet. {use} to Dash'],
+    'bottlenose-dolphin': ['Whistle', 'Catch squid, adult mullet and adult bunker down deep. {use} to Whistle']
   };
+  const abilityHint = id => { const a = ABILITY_HINT[id]; return a && a[1].replace('{use}', G.touch ? `Tap the ${a[0]} button` : 'Click or press the space bar'); };
 
   function checkBadges() {
     for (const a of ST.checkAchievements(G.state)) { A.sfx.achieve(); hud.toast('Badge earned: ' + a.name, a.hint); }
@@ -246,13 +248,7 @@
     if (!G.state.tips.fed) { G.state.tips.fed = true; hud.toast(`The ${name(who)} ate ${MEAL[e.kind]}`, 'Big fish eat smaller fish. Stay away from the mouths of the big ones!', 'art/animals/' + who + '.webp', 'teach'); }
   });
   // pushing against your depth limit: say which animal can go deeper
-  bus.on('too-deep', () => {
-    const s = G.state, mine = ST.depthLimit(s, null, true), next = C.ECONOMY.pierOrder.find(id => ST.depthLimit(s, id) > mine);
-    if (!next) return;
-    const text = s.have.includes(next) ? `Swim as the ${name(next)} to go deeper` : `Grow bigger to swim deeper. The ${name(next)} can!`;
-    if (!s.tips.deep) { s.tips.deep = true; hud.toast(`Too deep for a ${name(s.animal)}`, text, 'art/animals/' + next + '.webp', 'teach'); }
-    else hud.hint(text, 3000, 'note');
-  });
+  // at your depth limit the HUD's own banner, at the bottom of the screen, says which animal can go deeper
   bus.on('caught', e => {
     const boss = e.boss != null ? e.boss : (C.BIGFISH[e.by] || {}).role === 'boss';
     hud.hint(`Chomp! The ${name(e.animal || e.by)} caught you. Back to Critter Cove, and your coins are safe. ${boss ? 'When its red ring stops, turn away!' : 'When it shakes, turn away!'}`, 4500, 'alert');
@@ -281,7 +277,7 @@
     hud.refreshAnimal();
     hud.showDiscovery(id, again, () => {
       done();
-      if (ABILITY_HINT[id]) hud.hint(ABILITY_HINT[id], 7000);
+      if (ABILITY_HINT[id]) hud.hint(abilityHint(id), 7000);
       checkBadges();
     });
   });
@@ -323,7 +319,7 @@
   // the fish has splashed in: now it is yours to steer
   bus.on('entered', () => {
     const s = G.state, nick = s.board.on && s.board.nick;
-    if (s.life.food === 0) hud.hint(G.touch ? 'Move the round stick in the corner to swim, and gulp the glowing food' : 'Touch or click where you want to swim, and gulp the glowing food', 8000);
+    if (s.life.food === 0) hud.hint(G.touch ? 'Move the round stick in the corner to swim, and gulp the glowing food' : 'Point the mouse where you want to swim, or use the arrow keys, and gulp the glowing food', 8000);
     else if (ST.dailyReady(s, G.now())) hud.hint(`Welcome back${nick ? ', ' + nick : ''}! The daily chest below Critter Cove is ready`, 4000, 'note');
     else hud.hint(`Welcome back${nick ? ', ' + nick : ''}! Keep gulping`, 3000, 'note');
   });

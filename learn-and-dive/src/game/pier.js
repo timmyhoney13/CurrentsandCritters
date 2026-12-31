@@ -135,7 +135,7 @@
       this.buddies = [];
       this.makePlayer(this.s.animal, COVE.x + 170, COVE.y + 40); // you start at Critter Cove
       this.bigs = []; this.bigRespawn = 0; this.shield = 0; this.rising = 0; this.seenT = 0;
-      this.hiding = null; this.hideHold = 0; this.deepPush = 0; this.deepCd = 0; this.frozen = false;
+      this.hiding = null; this.hideHold = 0; this.frozen = false;
       this.treasures = []; this.zoneIdx = -1; this.boss = null; this.atCove = false;
       // where the big fish live is picked again every game (owner, 2026-12-28)
       this.homes = this.planHomes();
@@ -154,12 +154,12 @@
       this.youGlow.setDepth(29);
       this.fullNoticed = false;
 
-      // input: the fish swims toward the pointer (mouse hover, or a finger while it is down). A click, or a
-      // quick tap, uses the animal's special ability, Dash or Whistle (owner, 2026-12-28). Holding a finger
-      // down steers; tapping something in the water (the leaderboard sign) does not count.
+      // input: with a mouse the fish swims toward the pointer, and a click in the water uses the animal's special
+      // ability (owner, 2026-12-28). On a touch screen only the joystick moves you (owner, 2026-12-30: "make it so
+      // you can only move the joystick to move around you can't move around by touching the screen"): a finger on
+      // the water neither steers nor uses the ability (the round buttons do that); a tap on the leaderboard sign in
+      // the water still opens the leaderboard (its own handler, below).
       this.aim = null; this.tap = null;
-      // a finger steers while it is down on the water; the mouse is followed from the window, just below
-      this.input.on('pointermove', p => { if (p.wasTouch && p.isDown) this.aim = { sx: p.x, sy: p.y }; });
       // The MOUSE steers from the window, not from the canvas. The HUD's cards (the fun fact, the tasks, the Ocean
       // Cycle card, the banner, the round buttons) sit on top of the canvas, so the canvas stops hearing the mouse
       // over them, and Phaser's 'gameout' used to clear the aim: the critter stopped dead whenever the pointer
@@ -197,16 +197,10 @@
         window.removeEventListener('resize', newBox);
       });
       this.input.on('pointerdown', (p, over) => {
-        this.aim = { sx: p.x, sy: p.y }; A.unlock();
-        const onThing = !!(over && over.length);
-        this.tap = { t: this.time.now, x: p.x, y: p.y, on: onThing };
-        if (!p.wasTouch && !onThing) this.clickAbility();
-      });
-      this.input.on('pointerup', p => {
-        if (!p.wasTouch) return;
-        const tp = this.tap, d = this.G.dpr || 1;
-        if (tp && !tp.on && this.time.now - tp.t < 220 && Math.hypot(p.x - tp.x, p.y - tp.y) < 20 * d) this.clickAbility();
-        this.aim = null;
+        A.unlock();
+        if (p.wasTouch) return; // a finger on the water does nothing (only the joystick moves you)
+        this.aim = { sx: p.x, sy: p.y };
+        if (!(over && over.length)) this.clickAbility();
       });
       this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,SPACE');
       this.input.keyboard.on('keydown-SPACE', () => this.useAbility());
@@ -272,11 +266,15 @@
       const c = this.cove, d = this.G.dpr || 1, sp = this.worldToScreen(c.x, c.cy), r = (E.sellRadius + 24) * this.cameras.main.zoom / d;
       return { x: sp.x / d, cy: sp.y / d, rx: sp.x / d + r, by: sp.y / d + r };
     }
-    // the hub, the line down the middle from Critter Cove, past the leaderboard, to the daily chest. It is no longer
-    // a safe place (owner, 2026-12-30: "do not make the pier the safe zone"): hunters swim through it and come for
-    // you there like anywhere else. Only their feeding keeps off it (E.hub.food), so food is always left there.
+    // the hub, the line down the middle from Critter Cove, past the leaderboard, to the daily chest, is the one safe
+    // place in the Pier (owner, 2026-12-30: "you should not be safe in the entire pier just the section of the pier
+    // that you spawn it at the top to the bottom on the daily chest"). Hunters keep E.hub.safe away from that line
+    // and never feed near it; you are safe within E.hub.safe - 150 of it (inHub), with the margin between so a
+    // hunter is never right at its edge. Everywhere else in the Pier a hunter can catch you.
     hubDist(x, y) { return Math.hypot(x - MID, y - clamp(y, HUB.y0, HUB.y1)); }
-    nearHub(x, y, pad) { return this.hubDist(x, y) < E.hub.food + (pad || 0); }
+    nearHub(x, y, pad) { return !this.area && x <= W && this.hubDist(x, y) < E.hub.safe + (pad || 0); }
+    inHub() { const p = this.player; return !!p && this.nearHub(p.x, p.y, -150); }
+    awayFromHub(x) { return x < MID ? MID - E.hub.safe - 300 : MID + E.hub.safe + 300; }
     today() { return this.G.today ? this.G.today() : ST.today(); }
     now() { return this.G.now ? this.G.now() : Date.now(); }
 
@@ -987,7 +985,6 @@
         if (pl) {
           // a place has no surface to leap from and no depth limit: its whole painting is open water
           p.x = clamp(p.x, pl.lim.x0, pl.lim.x1); p.y = clamp(p.y, pl.lim.y0, pl.lim.y1);
-          this.deepPush = 0;
         } else {
           // a leap: swim up fast into the surface and you fly out
           if (p.canLeap && p.y <= CEIL && p.vy < -max * 0.4) { this.leap(); }
@@ -996,12 +993,7 @@
             // each animal can only swim so deep: the water pushes it gently back up from its depth limit
             const ry = this.reachY(p.x);
             if (p.y > ry) { p.y = Math.min(lerp(p.y, ry, Math.min(1, dt * 10)), ry + 18); if (p.vy > 0) p.vy *= 0.4; }
-            p.y = clamp(p.y, CEIL, FLOOR - 24);
-            // keep pushing down against the limit and the game says how to go deeper
-            const pushing = this.mode === 'play' && dy > 0.35 && p.y > ry - 10 && ry < FLOOR - 30;
-            this.deepPush = pushing ? this.deepPush + dt : Math.max(0, this.deepPush - dt * 2);
-            this.deepCd = Math.max(0, this.deepCd - dt);
-            if (this.deepPush > 0.5 && this.deepCd <= 0) { this.deepCd = 20; this.deepPush = 0; this.G.bus.emit('too-deep'); }
+            p.y = clamp(p.y, CEIL, FLOOR - 24); // at the limit, the HUD says which animal can go deeper (depthInfo().at)
           }
         }
       } else {
@@ -1028,6 +1020,7 @@
       // hiding from a hunter in a school or by the post glows the same way: you are safe here
       const safeGlow = this.shield > 0 || ST.boostOn(this.s, 'shield') || this.ability.ball > 0 || (this.hiding && this.bigs.some(b => b.state === 'chase'));
       if (safeGlow) this.youGlow.setTint(0x8fe8ff).setAlpha(0.7 + Math.sin(this.t * 9) * 0.25);
+      else if (this.mode === 'play' && this.inHub()) this.youGlow.setTint(0x9ff5d4).setAlpha(0.75); // the safe hub
       else this.youGlow.clearTint().setAlpha(0.55);
       // swimming: the tail sweeps more, and faster, the faster you go
       if (p.rope.points) {
@@ -1068,8 +1061,10 @@
     depthInfo() {
       const p = this.player;
       if (this.area) return { place: this.area.def.name, you: 0, here: 1, limit: 1, zone: null };
-      const you = clamp((p.y - CEIL) / WATER, 0, 1), limit = ST.depthLimit(this.s, p.id, true);
-      return { you, here: limit, limit, zone: ST.zoneAt(you) };
+      const you = clamp((p.y - CEIL) / WATER, 0, 1), limit = ST.depthLimit(this.s, p.id, true), ry = this.reachY(p.x);
+      // at: pressed up against your depth limit (the HUD then says which animal can go deeper, at the bottom)
+      const at = this.mode === 'play' && !p.airborne && ry < FLOOR - 30 && p.y > ry - 40;
+      return { you, here: limit, limit, zone: ST.zoneAt(you), at, safe: this.mode === 'play' && this.inHub() };
     }
     // a new zone: the game names it (and says what lives there, the first time)
     updateZone() {
@@ -1510,6 +1505,8 @@
         // the grouper keeps to one stretch by the deep pilings and waits for fish to come by
         const cx = (x0 + x1) / 2; b.tx = clamp(cx + rnd(-350, 350), x0, x1); b.ty = rnd(y0, y1);
       } else { b.tx = rnd(x0, x1); b.ty = rnd(y0, y1); }
+      // Pier hunters keep away from the hub: they go round it, to the side
+      if (b.spec.role === 'hunter' && !b.area && this.nearHub(b.tx, b.ty, 120)) b.tx = clamp(this.awayFromHub(b.tx), x0, x1);
     }
     nearestHunter(x, y, within) {
       let best = null, bd = within;
@@ -1526,9 +1523,8 @@
     }
     safeNow() {
       const p = this.player;
-      // nowhere is safe by itself any more, the hub included (owner, 2026-12-30); a bubble, a leap or the Sardine's
-      // school ball keeps you safe
-      return this.mode !== 'play' || p.airborne || this.shield > 0 || ST.boostOn(this.s, 'shield') || this.ability.ball > 0;
+      // the hub down the middle of the Pier, a bubble, a leap or the Sardine's school ball keeps you safe
+      return this.mode !== 'play' || p.airborne || this.shield > 0 || ST.boostOn(this.s, 'shield') || this.ability.ball > 0 || this.inHub();
     }
     updateBigFish(dt) {
       const p = this.player;
@@ -1539,6 +1535,16 @@
       for (const b of this.bigs) {
         const o = b.o, sp = b.spec, dP = Math.hypot(p.x - o.x, p.y - o.y);
         let speed = sp.speed;
+        if (b.turnT > 0) { this.turnToBite(b, dt); continue; }
+        if (b.bumpCd > 0) b.bumpCd -= dt;
+        // Swim into a hunter that is not after you (patrolling, eating, resting, waiting in ambush) and it turns
+        // round and takes you, hiding or not (owner, 2026-12-30: "make sure they reset you when you run into them
+        // even if they don't see you make them turn around"). One already after you keeps its own rules (below):
+        // it shakes first, then darts, and touching it from behind during a chase does not skip that warning,
+        // nor does brushing it while it recovers from a miss.
+        if (sp.role === 'hunter' && !HUNTING.has(b.state) && !(b.bumpCd > 0) && dP < sp.size && this.mode === 'play' && this.bumped(b) && this.hunting(b) && !this.safeNow()) {
+          b.turnT = 0.5; b.turnTo = p.x; this.caughtBy(b); continue;
+        }
         if (sp.role === 'prey') {
           b.fleeT -= dt;
           if (this.edible[o.kind] && !o.noEat && dP < 340 && b.fleeT <= 0 && !this.herding) { this.pickBigTarget(b, p.x, p.y); b.fleeT = 1.1; }
@@ -1558,6 +1564,25 @@
         this.hunterGlow(b, dt);
       }
       this.drawBossMarks();
+    }
+    // Swimming into a hunter's body (not only its mouth) gets you caught (owner, 2026-12-30: "make sure they reset
+    // you when you run into them even if they don't see you make them turn around"): one that is resting, eating
+    // or swimming the other way turns round to face you as it catches you. Hiding in a school or by the post does
+    // not help when you swim right into it; the hub, a bubble, a leap and the Sardine's School still keep you safe.
+    // The body is an ellipse a little smaller than the painting, so brushing past its fins does not count.
+    bumped(b) {
+      const p = this.player, o = b.o, r = p.mv.size * p.grow * 0.28;
+      const ax = b.spec.size * 0.42 + r, ay = b.spec.size * 0.16 + r, dx = p.x - o.x, dy = p.y - o.y;
+      return (dx * dx) / (ax * ax) + (dy * dy) / (ay * ay) < 1;
+    }
+    // the half second after it caught you that way: it stops and turns to face where you were
+    turnToBite(b, dt) {
+      const o = b.o;
+      b.turnT -= dt; b.vx *= Math.pow(0.05, dt); b.vy *= Math.pow(0.05, dt);
+      o.x = clamp(o.x + b.vx * dt, b.lim.x0, b.lim.x1); o.y = clamp(o.y + b.vy * dt, b.lim.y0, b.lim.y1);
+      this.swim(o, dt, (b.turnTo >= o.x ? 1 : -1) * 60, 0, b.spec.chase || b.spec.speed, 0.6);
+      this.hunterGlow(b, dt);
+      if (b.turnT <= 0) { b.turnT = 0; this.pickBigTarget(b, b.turnTo, o.y); }
     }
     // a red glow behind a hunter that can catch the animal you are right now; brighter while it chases
     hunterGlow(b, dt) {
@@ -1586,6 +1611,7 @@
       const endChase = () => {
         const chased = chaseFor - b.t;
         b.state = 'rest'; b.cd = H.rest || E.hunt.rest; b.speedNow = sp.speed * 1.4; this.pickBigTarget(b, p.x, p.y); // it swims off
+        b.bumpCd = 1.5; // and gives you a moment: bumping into it as it turns away does not count yet
         if (hunts && this.mode === 'play' && chased > 1) { this.breathT = E.hunt.breather; this.escape(b, this.hiding || 'swim'); } // you got away
       };
       const move = () => { o.x = clamp(o.x + b.vx * dt, b.lim.x0, b.lim.x1); o.y = clamp(o.y + b.vy * dt, b.lim.y0, b.lim.y1); };
@@ -1664,6 +1690,8 @@
           }
         }
       }
+      // hunters never swim into the hub: it runs down the middle, so they leave it sideways
+      if (!b.area && this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
       return false;
     }
     // may this hunter start after you? At most E.hunt.together hunters are after you at once, and after one gives
@@ -1691,7 +1719,7 @@
       const bite = () => { if (this.hiding) this.missed(b, this.hiding); else this.caughtBy(b); };
       const move = () => { o.x = clamp(o.x + b.vx * dt, b.lim.x0, b.lim.x1); o.y = clamp(o.y + b.vy * dt, b.lim.y0, b.lim.y1); };
       const rest = missed => {
-        b.state = 'rest'; b.cd = L.rest; b.speedNow = sp.speed * 0.5; this.pickBigTarget(b);
+        b.state = 'rest'; b.cd = L.rest; b.speedNow = sp.speed * 0.5; this.pickBigTarget(b); b.bumpCd = 1.5; // a moment to swim off
         if (missed && hunts && this.mode === 'play') { this.breathT = H.breather; this.escape(b, this.hiding || 'swim'); } // you got away
       };
       if (b.state === 'windup') {
@@ -1743,6 +1771,7 @@
         this.G.bus.emit('hunted', b.art || b.id, 'ambush');
         return true;
       }
+      if (!b.area && this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
       return false;
     }
     // one of the hunter's own foods nearby: never a golden one, one by the hub, one in a boss's lair, or one of
@@ -2069,7 +2098,7 @@
     // the hunter lunges and misses: it shoots on past you, and the school flashes apart around you
     missed(b, how) {
       const p = this.player, o = b.o, a = Math.atan2(p.y - o.y, p.x - o.x);
-      b.state = 'rest'; b.cd = 5; this.breathT = E.hunt.breather;
+      b.state = 'rest'; b.cd = 5; this.breathT = E.hunt.breather; b.bumpCd = 1.5; // it overshoots you: a moment to swim off
       b.vx = Math.cos(a) * b.spec.chase * 1.3; b.vy = Math.sin(a) * b.spec.chase * 0.5;
       b.tx = clamp(o.x + Math.cos(a) * 900, b.box.x0, b.box.x1); b.ty = clamp(o.y + 220, b.box.y0, b.box.y1);
       if (how === 'school') for (const sc of this.schools) for (const f of sc.fish) {

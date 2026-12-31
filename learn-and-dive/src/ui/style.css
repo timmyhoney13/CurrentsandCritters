@@ -57,7 +57,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .join .name-note{margin-bottom:8px}
 .title .small{font-size:14px;font-weight:700;color:var(--soft);margin:0}
 /* ---------- depth gauge: how deep you are, and how deep this animal can swim ---------- */
-.depth{position:absolute;right:calc(12px + var(--safe-r));top:calc(50% + 90px);transform:translateY(-50%);width:56px;height:min(210px,26vh);pointer-events:none}
+.depth{position:absolute;right:calc(12px + var(--safe-r));top:calc(50% + 90px);transform:translateY(-50%);width:56px;height:min(210px,26vh,calc(100% - 460px));pointer-events:none}
 .depth-bar{position:absolute;right:16px;top:0;bottom:0;width:14px;border-radius:9px;background:rgba(21,50,92,.5);box-shadow:0 0 0 3px var(--ink);overflow:hidden}
 .depth-ok{position:absolute;left:0;right:0;top:0;height:30%;background:linear-gradient(#f1fffb,#5fb3d6);transition:height .35s}
 .depth-lim{position:absolute;right:10px;width:26px;height:5px;margin-top:-2px;border-radius:3px;background:var(--gold-hi);box-shadow:0 0 0 2px var(--ink)}
@@ -65,8 +65,20 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .depth-next{position:absolute;right:34px;width:28px;height:28px;margin-top:-14px;object-fit:contain;opacity:.8;filter:drop-shadow(0 0 3px #fff)}
 .depth-next.unknown{filter:brightness(0) drop-shadow(0 0 3px #fff);opacity:.4}
 .food-mark{position:absolute;width:28px;height:28px;margin-top:-14px;object-fit:contain;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #fff)}
-.zone-tag{position:absolute;right:0;bottom:calc(100% + 10px);white-space:nowrap;padding:3px 12px;border-radius:99px;background:var(--card);border:3px solid var(--ink);box-shadow:0 3px 0 var(--ink);font-weight:900;font-size:14px;line-height:1.3}
+.zone-tag{position:absolute;right:0;bottom:calc(100% + 30px);white-space:nowrap;padding:3px 12px;border-radius:99px;background:var(--card);border:3px solid var(--ink);box-shadow:0 3px 0 var(--ink);font-weight:900;font-size:14px;line-height:1.3}
 .zone-tag:empty{display:none}
+.zone-tag.safe{background:#d4f7e8;border-color:#13795a;color:#0d5a43;box-shadow:0 3px 0 #13795a} /* the hub: no hunter comes here */
+.depth-head{position:absolute;right:0;bottom:calc(100% + 6px);width:46px;text-align:center;font-weight:900;font-size:14px;line-height:1;color:var(--ink);text-shadow:0 0 4px var(--cream),0 0 2px var(--cream),0 0 2px var(--cream)}
+.depth.at .depth-lim{background:var(--coral);animation:limpulse .8s ease-in-out infinite}
+@keyframes limpulse{50%{transform:scaleX(1.25)}}
+/* at your depth limit: which animal can go deeper (owner, 2026-12-30), at the bottom of the screen */
+.depth-warn{position:absolute;left:50%;bottom:calc(24px + var(--safe-b));transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:10px;width:max-content;max-width:min(640px,calc(100vw - 600px));padding:7px 18px 7px 8px;border-radius:20px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);pointer-events:none;animation:warnin .3s cubic-bezier(.2,1.4,.4,1)}
+.depth-warn img{width:56px;height:42px;object-fit:contain;flex:none}
+.depth-warn div{display:grid;gap:2px}
+.depth-warn b{font-size:18px;line-height:1.2;font-weight:900}
+.depth-warn span{font-size:14px;line-height:1.25;font-weight:800;color:var(--soft)}
+@keyframes warnin{from{transform:translate(-50%,16px);opacity:0}}
+.hud.deep-warn .hint{bottom:calc(24px + var(--warn-h,64px) + 10px + var(--safe-b))} /* a tip waits above the banner */
 @keyframes bob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-12px) rotate(3deg)}}
 
 /* ---------- buttons ---------- */
@@ -140,7 +152,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .tasks.folded .tasks-list{display:none}
 .tasks.folded .tasks-n{display:grid}
 .tasks.folded .tw{transform:rotate(-90deg)}
-.tasks-list{list-style:none;margin:0;padding:0 8px 8px;display:grid;gap:6px}
+.tasks-list{list-style:none;margin:0;padding:0 8px 8px;display:grid;gap:6px;max-height:calc(100vh - 250px - var(--safe-t) - var(--safe-b));max-height:calc(100dvh - 250px - var(--safe-t) - var(--safe-b));overflow:auto} /* a short window scrolls the list, never off the screen */
 .task{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:8px;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:5px 8px}
 .task>img{width:34px;height:34px;object-fit:contain}
 .task>.ic{width:26px;height:26px;justify-self:center}
@@ -249,7 +261,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .ability img{width:56px;height:36px;object-fit:contain;position:relative}
 .ability .cool{position:absolute;inset:0;background:rgba(21,50,92,.38);transform-origin:bottom;transform:scaleY(0)}
 .ability:active{transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
-.hint{position:absolute;left:50%;bottom:calc(26px + var(--safe-b));transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 160px));padding:12px 22px;border-radius:22px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);font-weight:900;font-size:20px;text-align:center;pointer-events:none}
+.hint{position:absolute;left:50%;bottom:calc(26px + var(--safe-b));transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 600px));padding:12px 22px;border-radius:22px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);font-weight:900;font-size:20px;text-align:center;pointer-events:none}
 .hint.in{animation:hintin .35s cubic-bezier(.2,1.4,.4,1)}
 @keyframes hintin{from{transform:translate(-50%,30px);opacity:0}}
 .toasts{position:absolute;top:calc(206px + var(--safe-t));left:50%;transform:translateX(-50%);display:grid;gap:8px;justify-items:center;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
@@ -371,6 +383,8 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .map li.here{border-color:var(--gold-deep);background:#fff3cf}
 .set{display:grid;grid-template-columns:1fr minmax(100px,220px) auto;align-items:center;gap:14px;padding:12px 0;border-bottom:2px solid var(--line);font-weight:900;font-size:19px}
 label.set{grid-template-columns:1fr auto;cursor:pointer}
+.set.two{grid-template-columns:1fr auto}
+.set .pill{min-height:44px;padding:6px 18px;font-size:16px}
 .set small{display:block;font-weight:700;font-size:14px;color:var(--soft)}
 .set input[type=checkbox]{appearance:none;-webkit-appearance:none;width:64px;height:36px;border-radius:99px;background:#d7dde6;border:3px solid var(--ink);position:relative;cursor:pointer;margin:0;transition:background .15s}
 .set input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--ink);transition:left .15s}
@@ -470,7 +484,22 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .up-ic{width:44px;height:44px;grid-area:ic}.up-ic img{width:42px;height:42px}.up-name{grid-area:name}.lv{grid-area:lv;justify-items:start;grid-template-columns:auto 1fr;align-items:center;column-gap:8px;min-width:0}.lv>i{width:100%;max-width:120px}.buy{grid-area:buy;min-width:88px;font-size:17px}
   .set{grid-template-columns:1fr auto;grid-template-areas:"l t" "r r"}
   .set>span{grid-area:l}.set input[type=checkbox]{grid-area:t}.set input[type=range]{grid-area:r}
-  .depth{height:min(180px,26vh);top:calc(50% + 60px)}
+  .set.two{grid-template-areas:none}.set.two .pill{grid-area:auto}
+  /* upright, the right edge is the depth gauge's, from below the fun fact tab down to above the round buttons,
+     with the zone's name under it; the notes and the depth banner stay to its left */
+  .depth{top:calc(300px + var(--safe-t));transform:none;width:48px;height:min(220px,calc(100% - 452px - var(--safe-t) - var(--safe-b)))}
+  .depth-bar{right:15px;width:13px}
+  .depth-lim{right:8px;width:27px}
+  .depth-you{width:32px;height:32px;margin-top:-16px;right:5.5px;padding:3px}
+  .depth-food{display:none}
+  .depth-head{width:44px;font-size:13px}
+  .zone-tag{bottom:auto;top:calc(100% + 6px);padding:2px 10px;font-size:13px}
+  .toasts,.hint:not([hidden])~.toasts,.racebar:not([hidden])~.toasts,.bossbar:not([hidden])~.toasts{left:calc(12px + var(--safe-l));right:calc(70px + var(--safe-r));transform:none;width:auto;max-width:none;justify-items:start}
+  .depth-warn{left:calc(12px + var(--safe-l));right:calc(70px + var(--safe-r));bottom:calc(152px + var(--safe-b));transform:none;width:auto;max-width:none;padding:6px 12px 6px 6px;gap:8px}
+  .depth-warn img{width:46px;height:36px}
+  .depth-warn b{font-size:15px}.depth-warn span{font-size:12.5px}
+  @keyframes warnin{from{transform:translateY(16px);opacity:0}}
+  .hud.deep-warn .boosts,.hud.deep-warn .zone-tag{visibility:hidden} /* the banner has their place for that moment */
   .side-fact{top:calc(206px + var(--safe-t));width:min(320px,calc(100vw - 28px));z-index:4}
   .side-fact.folded{max-width:none}
   .side-fact.folded .sf-head{padding:2px 6px 2px 4px;gap:4px}
@@ -484,16 +513,48 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .tagline{font-size:15px}
   .name-row input{width:100%}
 }
+@media (max-width:640px) and (max-height:760px) and (min-height:481px){
+  /* an upright phone with the browser's bars showing (390 x 664 is an iPhone in Safari): a tighter top */
+  .who{width:54px;height:54px}.who img{inset:8px;width:38px;height:38px}
+  .meters .name{font-size:15px}
+  .belly{height:22px}
+  .round{width:44px;height:44px}
+  .round .ic{width:22px;height:22px}
+  .coins{font-size:20px;padding:3px 12px 3px 5px}
+  .coins img{width:28px;height:28px}
+  .minimap{top:calc(62px + var(--safe-t));width:92px;height:76px}
+  .birdclock{top:calc(70px + var(--safe-t));width:42px;height:42px}
+  .birdclock img{inset:6px;width:30px;height:30px}
+  .next{top:calc(120px + var(--safe-t));grid-template-columns:34px 1fr;padding:3px 10px 5px 5px;row-gap:3px}
+  .next>img{width:34px;height:28px}
+  .next-txt b{font-size:13.5px}.next-txt span{font-size:12px}
+  .next-bar{height:7px}
+  .racebar,.bossbar{top:calc(120px + var(--safe-t))}
+  .tasks,.side-fact{top:calc(176px + var(--safe-t))}
+  .tasks-head,.sf-head{min-height:38px}
+  .tasks-head img{width:28px;height:28px}
+  .sf-head img{width:36px;height:28px}
+  .toasts,.racebar:not([hidden])~.toasts,.bossbar:not([hidden])~.toasts{top:calc(226px + var(--safe-t))}
+  .hint:not([hidden])~.toasts,.bossbar:not([hidden])~.hint:not([hidden])~.toasts{top:calc(226px + var(--safe-t))}
+  .depth{top:calc(264px + var(--safe-t));height:min(220px,calc(100% - 416px - var(--safe-t) - var(--safe-b)))}
+  .fact-text{max-height:calc(100vh - 300px)}
+}
 @media (max-height:480px){
   .who{width:60px;height:60px}.who img{inset:8px;width:44px;height:44px}
   .birdclock{top:calc(80px + var(--safe-t));width:44px;height:44px}
   .birdclock img{inset:6px;width:32px;height:32px}
   .ability{width:80px;height:80px}
   .jump{width:68px;height:68px}
-  .depth{height:min(130px,34vh);top:calc(50% + 30px)} /* below the folded fun fact tab */
-  .depth-you{width:30px;height:30px;margin-top:-15px;right:8px}
-  .zone-tag{display:none}
-  .tasks{top:calc(134px + var(--safe-t))}
+  /* the depth gauge runs down the right edge below the fun fact tab, the round buttons beside it */
+  .depth{top:calc(186px + var(--safe-t));bottom:calc(16px + var(--safe-b));height:auto;transform:none;width:48px}
+  .depth-bar{right:15px;width:13px}
+  .depth-lim{right:8px;width:27px}
+  .depth-you{width:32px;height:32px;margin-top:-16px;right:5.5px;padding:3px}
+  .depth-next,.depth-food{display:none}
+  .depth-head{width:44px;font-size:13px;bottom:calc(100% + 6px)}
+  .zone-tag{top:auto;bottom:calc(100% + 1px);right:calc(100% + 2px);padding:2px 10px;font-size:13px}
+  .actions{right:calc(70px + var(--safe-r))}
+  .tasks{top:calc(142px + var(--safe-t))} /* under the Next card */
   .side-fact{top:calc(104px + var(--safe-t));width:min(300px,40vw);z-index:4}
   .btns{margin-right:110px}
   .minimap{top:calc(12px + var(--safe-t));width:100px;height:84px;padding:2px;border-radius:14px}
@@ -501,10 +562,12 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .racebar,.bossbar{left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100vw - 32px)}
   .stick{width:108px;height:108px;bottom:calc(16px + var(--safe-b))}
   .stick-knob{width:48px;height:48px}
-  .hud.touch .boosts{bottom:calc(16px + 108px + 12px + var(--safe-b))}
   .side-fact.folded .sf-head b{display:none}
   .fact-text{max-height:calc(100vh - 160px)}
-  .boosts{top:auto;bottom:calc(20px + var(--safe-b));left:calc(16px + var(--safe-l))}
+  /* boosts beside the bird clock, two to a row, never under the crab's tasks (the owner's screenshot, 2026-12-30) */
+  .boosts,.hud.touch .boosts,.hud.touch.deep-warn .boosts{top:calc(83px + var(--safe-t));bottom:auto;left:calc(70px + var(--safe-l));max-width:176px;gap:6px}
+  .boost-chip img{width:28px;height:28px}
+  .hud:has(.boosts>:nth-child(3)) .tasks{top:calc(174px + var(--safe-t))}
   .bossbar,.racebar{top:calc(80px + var(--safe-t))}
   .bossbar{pointer-events:auto;cursor:pointer}
   .next{top:calc(78px + var(--safe-t));width:min(320px,calc(100vw - 420px));grid-template-columns:36px 1fr;column-gap:8px;padding:3px 10px 5px 6px;border-radius:14px}
@@ -512,7 +575,12 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .next-txt{flex-direction:column;align-items:flex-start;gap:0}
   .next-txt b{font-size:13.5px}.next-txt span{font-size:12px}
   /* sideways the middle is the fish: the one note sits low, between the stick and the buttons */
-  .toasts,.bossbar:not([hidden])~.toasts,.racebar:not([hidden])~.toasts{top:auto;bottom:calc(14px + var(--safe-b));max-width:min(380px,calc(100vw - 330px))}
+  .toasts,.hint:not([hidden])~.toasts,.bossbar:not([hidden])~.toasts,.racebar:not([hidden])~.toasts{top:auto;bottom:calc(14px + var(--safe-b));left:50%;right:auto;transform:translateX(-50%);width:max-content;justify-items:center;max-width:min(400px,calc(100vw - 480px - var(--safe-l) - var(--safe-r)))}
+  .hud.deep-warn .boosts,.hud.deep-warn .zone-tag{visibility:visible}
+  .depth-warn{bottom:calc(14px + var(--safe-b));max-width:min(440px,calc(100vw - 480px - var(--safe-l) - var(--safe-r)));padding:5px 14px 5px 6px;gap:8px}
+  .depth-warn img{width:44px;height:34px}
+  .depth-warn b{font-size:15px}.depth-warn span{font-size:12.5px}
+  .hud.deep-warn .toasts{bottom:calc(14px + var(--warn-h,54px) + 8px + var(--safe-b))}
   .crab-row .pill{min-height:44px;padding:4px 14px;font-size:16px}
   .crab-say p{font-size:16px}
   /* a sideways phone: the name on the left, the card on the right */
@@ -530,6 +598,128 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .pill.dice{min-height:42px}
   .title .pill.big{min-height:52px;font-size:21px}
   .title .small{display:none}
+}
+/* A short sideways phone (owner, 2026-12-30: "Mobile bad ... it does not fit the screen"). Chrome on an iPhone
+   gives the page about 826 x 309 (its bars and the gray safe-area strips take the rest). Everything is smaller and
+   nothing is stacked on anything else: the left column is you, the bird clock and your boosts, the crab's tasks,
+   then the stick; the right column is the mini map, the fun fact tab, then the depth gauge down the edge with the
+   round buttons beside it; the middle is the fish, with the Next card above it and the one note below it. */
+@media (max-height:360px){
+  .hud-top{grid-template-columns:1fr auto 1fr;padding:calc(8px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));gap:10px}
+  .coins{grid-column:auto;grid-row:auto;justify-self:center} /* an old small phone sideways is under 640 wide too */
+  .next-txt{flex-direction:row;align-items:baseline;gap:8px}
+  .left{gap:8px}
+  .who{width:46px;height:46px;box-shadow:0 3px 0 var(--ink),0 0 0 3px var(--ink)}
+  .who img{inset:6px;width:34px;height:34px}
+  .meters{gap:3px}
+  .meters .name{font-size:14px}
+  .belly{width:min(150px,22vw);height:21px}
+  .belly span{font-size:12.5px}
+  .coins{font-size:19px;padding:3px 12px 3px 4px;gap:6px;box-shadow:0 3px 0 var(--ink)}
+  .coins img{width:28px;height:28px}
+  .round{width:40px;height:40px;box-shadow:0 3px 0 var(--ink)}
+  .round .ic{width:20px;height:20px}
+  .round.has-new::after{width:14px;height:14px;top:-3px;right:-3px}
+  .btns{gap:6px;margin-right:96px}
+  .minimap{top:calc(8px + var(--safe-t));right:calc(12px + var(--safe-r));width:86px;height:68px;padding:2px;border-radius:12px;box-shadow:0 3px 0 var(--ink)}
+  .minimap canvas{border-radius:9px}
+  .birdclock{top:calc(62px + var(--safe-t));left:calc(16px + var(--safe-l));width:38px;height:38px}
+  .birdclock img{inset:5px;width:28px;height:28px}
+  .boosts,.hud.touch .boosts,.hud.touch.deep-warn .boosts{top:calc(64px + var(--safe-t));bottom:auto;left:calc(62px + var(--safe-l));max-width:150px;gap:5px}
+  .boost-chip{padding:1px 8px 1px 2px;font-size:13px;border-width:2.5px;box-shadow:0 2px 0 var(--ink)}
+  .boost-chip img{width:24px;height:24px}
+  .tasks{top:calc(108px + var(--safe-t));left:calc(12px + var(--safe-l));width:min(270px,36vw)}
+  .hud:has(.boosts>:nth-child(3)) .tasks{top:calc(142px + var(--safe-t))} /* a second row of boosts */
+  .tasks-head{min-height:36px;padding:2px 8px 2px 4px;gap:6px;font-size:14px}
+  .tasks-head img{width:28px;height:28px}
+  .tasks-n{min-width:22px;height:22px;font-size:12.5px}
+  .tasks:not(.folded) .tasks-list{max-height:calc(100vh - 160px - var(--safe-t) - var(--safe-b));overflow:auto}
+  .next{top:calc(54px + var(--safe-t));width:min(300px,calc(100vw - 440px));grid-template-columns:32px 1fr;padding:3px 10px 5px 5px;border-radius:13px;row-gap:3px}
+  .next>img{width:32px;height:24px}
+  .next-txt b{font-size:13px}.next-txt span{font-size:11.5px}
+  .next-bar{height:7px}
+  .racebar,.bossbar{top:calc(54px + var(--safe-t));max-width:min(400px,calc(100vw - 420px));padding:3px 10px 4px 6px}
+  .racebar b,.bossbar b{font-size:13.5px}.racebar span,.bossbar span{font-size:11.5px}
+  .bossbar>img{width:40px;height:28px}
+  .boss-pips i{width:22px;height:22px}
+  .race-clock b{font-size:16px}
+  .side-fact{top:calc(84px + var(--safe-t));right:calc(12px + var(--safe-r));width:min(300px,40vw)}
+  .sf-head{min-height:34px;padding:2px 8px 2px 4px;gap:6px}
+  .sf-head img{width:32px;height:24px}
+  .sf-head small{font-size:10.5px}
+  .sf-head b{font-size:13.5px}
+  .side-fact.folded .sf-head b{display:none}
+  .fact-text{font-size:13.5px;padding:0 10px 8px;max-height:calc(100vh - 140px - var(--safe-t) - var(--safe-b))}
+  /* the depth gauge runs down the right edge, under the fun fact tab; the round buttons sit beside it */
+  .depth{top:calc(154px + var(--safe-t));bottom:calc(14px + var(--safe-b));height:auto;transform:none;right:calc(12px + var(--safe-r));width:40px}
+  .depth-bar{right:13px;width:12px;box-shadow:0 0 0 2.5px var(--ink)}
+  .depth-lim{right:7px;width:24px}
+  .depth-you{right:4px;width:30px;height:30px;margin-top:-15px;padding:3px;box-shadow:0 0 0 2.5px var(--ink)}
+  .depth-next,.depth-food{display:none}
+  .depth-head{width:38px;font-size:12px;bottom:calc(100% + 5px)}
+  .zone-tag{display:block;top:auto;bottom:calc(100% + 1px);right:calc(100% + 2px);padding:1px 8px;font-size:12px;border-width:2.5px;box-shadow:0 2px 0 var(--ink)}
+  .zone-tag.safe{box-shadow:0 2px 0 #13795a}
+  .zone-tag:empty{display:none}
+  .actions{right:calc(62px + var(--safe-r));bottom:calc(12px + var(--safe-b));gap:8px}
+  .jump{width:52px;height:52px;border-width:3px;box-shadow:0 3px 0 var(--ink);font-size:11.5px}
+  .jump .ic{width:22px;height:22px}
+  .ability{width:62px;height:62px;border-width:3px;box-shadow:0 3px 0 var(--ink);font-size:12px}
+  .ability .ic{width:26px;height:26px}
+  .ability img{width:38px;height:24px}
+  .stick{width:92px;height:92px;left:calc(14px + var(--safe-l));bottom:calc(12px + var(--safe-b))}
+  .stick-knob{width:40px;height:40px}
+  /* the middle bottom, between the stick and the round buttons: the one note, and the depth banner under it */
+  .toasts,.hint:not([hidden])~.toasts,.bossbar:not([hidden])~.toasts,.racebar:not([hidden])~.toasts{top:auto;bottom:calc(12px + var(--safe-b));max-width:min(420px,calc(100vw - 384px - var(--safe-l) - var(--safe-r)))}
+  .toast.slim{padding:4px 12px 4px 6px;gap:6px;max-width:100%}
+  .toast.slim img{width:28px;height:28px}
+  .toast.slim b{font-size:13.5px}
+  .toast.slim span{font-size:12px}
+  .depth-warn{left:50%;right:auto;transform:translateX(-50%);width:max-content;bottom:calc(12px + var(--safe-b));max-width:min(420px,calc(100vw - 384px - var(--safe-l) - var(--safe-r)));padding:4px 12px 4px 5px;gap:6px;border-radius:16px}
+  @keyframes warnin{from{transform:translate(-50%,16px);opacity:0}}
+  .depth-warn img{width:38px;height:28px}
+  .depth-warn b{font-size:13.5px}.depth-warn span{font-size:11.5px}
+  .hud.deep-warn .toasts{bottom:calc(12px + var(--warn-h,46px) + 6px + var(--safe-b))}
+  .hint{font-size:15px;padding:8px 16px;bottom:calc(12px + var(--safe-b));max-width:min(460px,calc(100vw - 384px))}
+  .hud.deep-warn .hint{bottom:calc(12px + var(--warn-h,46px) + 6px + var(--safe-b))}
+  .crab-say{padding:6px 10px 8px;gap:4px}
+  .crab-say p{font-size:14px}
+  .crab-row{gap:8px}
+  .crab-row .pill{min-height:38px;padding:3px 12px;font-size:15px}
+  /* the title screen: the name on the left, the card on the right, all of it on the screen */
+  .title{padding:8px 12px;column-gap:24px;overflow-y:auto}
+  .title h1{font-size:40px}
+  .tagline{font-size:13px;max-width:26ch;margin-top:2px}
+  .title-card{width:min(420px,54vw);padding:6px 14px 10px;gap:6px;border-radius:22px}
+  .title-animal{padding:0 4px 6px;gap:10px}
+  .title-fish{width:54px}
+  .title-who small{font-size:11px}
+  .you-are{font-size:19px}
+  .title-stats{margin-top:3px}
+  .title-stats span{font-size:11.5px;padding:1px 7px}
+  .name-box{gap:4px}
+  .name-box label{font-size:13.5px}
+  .name-row input{min-height:38px;width:min(190px,24vw);padding:4px 14px;font-size:16px}
+  .pill.dice{min-height:38px;padding:4px 12px;font-size:14px}
+  .name-note{font-size:11.5px}
+  .title .pill.big{min-height:44px;font-size:18px}
+  /* menus: a smaller heading, so more of the list shows (the whole menu scrolls) */
+  .panel-root{padding:calc(8px + var(--safe-t)) calc(10px + var(--safe-r)) calc(8px + var(--safe-b)) calc(10px + var(--safe-l))}
+  .panel{padding:12px 18px 14px;border-radius:22px;border-width:3px;box-shadow:0 5px 0 var(--ink)}
+  .panel h2{font-size:23px}
+  .panel .sub{font-size:13.5px;margin:-2px 0 8px}
+  .panel .close{top:8px;right:8px;width:40px;height:40px}
+  .wallet{font-size:20px;margin-bottom:6px}
+  .wallet img{width:28px}
+  .tabs{gap:6px;margin-bottom:10px}
+  .tabs button{min-height:38px;padding:3px 12px;font-size:14px}
+}
+@media (max-height:360px) and (max-width:700px){
+  /* the smallest phones sideways (an iPhone SE is 667 wide, an older one 568): the Next card and the banner say less,
+     and the card stays right of two boosts side by side */
+  .next{width:max(150px,calc(100vw - 440px))}
+  .next-txt span{display:none}
+  .depth-warn span{display:none}
+  .depth-warn b{font-size:13px}
 }
 @media (max-height:640px) and (min-height:481px){
   .title h1{font-size:min(64px,7.4vw)}

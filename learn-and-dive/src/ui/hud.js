@@ -98,6 +98,7 @@
           </div>
         </div>
         <div class="depth" id="depth" aria-hidden="true">
+          <b class="depth-head">Depth</b>
           <div class="depth-bar"><i class="depth-ok" id="depth-ok"></i></div>
           <i class="depth-lim" id="depth-lim"></i>
           <img class="depth-next" id="depth-next" alt="">
@@ -124,12 +125,13 @@
             <button class="pill" id="crab-buy">${icon('shop')}<span>Buy</span><span class="dot" id="shop-dot" hidden></span></button>
           </div>
         </div>
+        <div class="depth-warn" id="depth-warn" hidden aria-live="polite"><img id="dw-img" alt=""><div><b id="dw-text"></b><span id="dw-sub"></span></div></div>
         <div class="hint" id="hint" hidden></div>
         <div class="toasts" id="toasts" aria-live="polite"></div>
       </div>
       <div class="veil" id="veil" hidden></div>
       <div class="panel-root" id="panel-root"></div>`;
-    for (const id of ['hud', 'hud-face', 'hud-name', 'hud-belly', 'belly-fill', 'belly-text', 'coin-n', 'coin-icon', 'hud-coins', 'grow-fg', 'bird-fg', 'birdclock', 'bird-face', 'btn-ability', 'btn-jump', 'hint', 'toasts', 'veil', 'panel-root', 'shop-dot', 'depth', 'next', 'next-img', 'next-name', 'next-time', 'next-fill', 'racebar', 'race-n', 'race-t', 'race-fill', 'crab', 'crab-sell', 'crab-buy', 'crab-v', 'depth-ok', 'depth-lim', 'depth-next', 'depth-you', 'depth-food', 'zone-tag', 'boosts', 'tasks', 'tasks-head', 'tasks-list', 'tasks-n', 'bossbar', 'boss-face', 'boss-name', 'boss-say', 'boss-pips', 'side-fact', 'sf-head', 'sf-img', 'sf-kind', 'sf-name', 'fact-text', 'cycle', 'cy-title', 'cy-food', 'cy-animal', 'cy-animal-img', 'cy-animal-txt', 'cy-coins', 'cy-coins-txt', 'cy-go', 'minimap', 'mm-canvas', 'stick', 'stick-knob', 'btn-journal']) els[id] = document.getElementById(id);
+    for (const id of ['hud', 'hud-face', 'hud-name', 'hud-belly', 'belly-fill', 'belly-text', 'coin-n', 'coin-icon', 'hud-coins', 'grow-fg', 'bird-fg', 'birdclock', 'bird-face', 'btn-ability', 'btn-jump', 'hint', 'toasts', 'veil', 'panel-root', 'shop-dot', 'depth', 'next', 'next-img', 'next-name', 'next-time', 'next-fill', 'racebar', 'race-n', 'race-t', 'race-fill', 'crab', 'crab-sell', 'crab-buy', 'crab-v', 'depth-ok', 'depth-lim', 'depth-next', 'depth-you', 'depth-food', 'zone-tag', 'boosts', 'tasks', 'tasks-head', 'tasks-list', 'tasks-n', 'bossbar', 'boss-face', 'boss-name', 'boss-say', 'boss-pips', 'side-fact', 'sf-head', 'sf-img', 'sf-kind', 'sf-name', 'fact-text', 'cycle', 'cy-title', 'cy-food', 'cy-animal', 'cy-animal-img', 'cy-animal-txt', 'cy-coins', 'cy-coins-txt', 'cy-go', 'minimap', 'mm-canvas', 'stick', 'stick-knob', 'btn-journal', 'depth-warn', 'dw-img', 'dw-text', 'dw-sub']) els[id] = document.getElementById(id);
     els['crab-sell'].onclick = () => { if (!G.sell()) { A.sfx.nope(); hud.hint('Your belly is empty. Gulp some food first', 2500); } };
     els['crab-buy'].onclick = () => hud.openShop();
     // the fun fact card on the right side: open on a big screen, folded to its title on a phone (a tap opens it;
@@ -376,7 +378,7 @@
     const ab = { sardine: [null, 'School', 'sardine'], roosterfish: ['dash', 'Dash'], 'bottlenose-dolphin': ['whistle', 'Whistle'] }[s.animal];
     const b = els['btn-ability'];
     b.hidden = !ab;
-    if (ab) { b.innerHTML = `${ab[2] ? `<img src="${art(ab[2])}" alt="">` : icon(ab[0])}<span>${ab[1]}</span><i class="cool"></i>`; b.setAttribute('aria-label', ab[1] + ' (space bar, or click or tap the water)'); }
+    if (ab) { b.innerHTML = `${ab[2] ? `<img src="${art(ab[2])}" alt="">` : icon(ab[0])}<span>${ab[1]}</span><i class="cool"></i>`; b.setAttribute('aria-label', ab[1] + ' (space bar, or click the water)'); }
     els['btn-jump'].setAttribute('aria-label', ab ? 'Jump out of the water' : 'Jump out of the water (space bar)');
     // depth gauge: your face shows where you are; the next bigger animal shows how deep it can go
     els['depth-you'].src = art(s.animal);
@@ -404,8 +406,10 @@
   // ---------- the joystick (owner, 2026-12-30: a stick "in the bottom left for the mobile version") ----------
   // Only on a touch screen: shown when the main pointer is a finger, or after the first touch anywhere. Hold it and
   // push: the critter swims that way, faster the further you push; let go and it glides to a stop. It sets
-  // Gulp.stick (x and y from -1 to 1) for the game to read (pier updatePlayer). A finger on the water still
-  // steers too, and the Jump and ability buttons work with another thumb at the same time.
+  // Gulp.stick (x and y from -1 to 1) for the game to read (pier updatePlayer). It is the only way to swim on a
+  // touch screen (owner, 2026-12-30: "you can only move the joystick to move around you can't move around by
+  // touching the screen"): a finger on the water does nothing. The Jump and ability buttons work with the other
+  // thumb at the same time.
   function setupStick() {
     const st = els.stick, knob = els['stick-knob'];
     let id = null;
@@ -521,13 +525,15 @@
       if (info && cool) { const cd = pier.ability.cd / info.cooldown; cool.style.transform = `scaleY(${cd})`; els['btn-ability'].classList.toggle('ready', cd <= 0); }
     }
     if (pier && pier.player && pier.depthInfo && pier.mode !== 'title') {
-      const d = pier.depthInfo(), lim = d.limit, tag = d.place || (d.zone && d.zone.name);
+      const d = pier.depthInfo(), lim = d.limit, tag = d.safe ? 'Safe zone' : d.place || (d.zone && d.zone.name);
       if (tag && els['zone-tag'].textContent !== tag) els['zone-tag'].textContent = tag;
       els['depth-ok'].style.height = (lim * 100).toFixed(1) + '%';
       els['depth-lim'].style.top = (lim * 100).toFixed(1) + '%';
       els['depth-lim'].hidden = lim > 0.995;
       els['depth-you'].style.top = (d.you * 100).toFixed(1) + '%';
-    }
+      els['zone-tag'].classList.toggle('safe', !!d.safe); // the hub, from Critter Cove down to the daily chest
+      drawDepthWarn(s, d, dt);
+    } else drawDepthWarn(s, null, dt);
     drawMini(pier, dt);
     drawBoosts(s);
     drawNext(s);
@@ -544,6 +550,32 @@
       els['crab-buy'].classList.toggle('glow', affordable && !(s.tips || {}).shopOpened);
     }
   };
+
+  // At your depth limit, a banner at the bottom of the screen says which animal can go deeper (owner,
+  // 2026-12-30: "make a thing pop up at the bottom of the screen saying you have to be a *** animal or above to
+  // swim at this depth"). It stays a moment after you swim up, so it does not flicker as you bob at the limit.
+  let warnT = 0, warnFor = '', warnH = 0;
+  const aOrAn = n => (/^[aeiou]/i.test(n) ? 'an ' : 'a ') + n;
+  function deeperAnimal(s) {
+    const mine = ST.depthLimit(s, null, true);
+    return C.ECONOMY.pierOrder.find(id => ST.depthLimit(s, id) > mine) || null;
+  }
+  function drawDepthWarn(s, d, dt) {
+    const next = d && d.at && !d.place ? deeperAnimal(s) : null;
+    if (next) { warnT = 1.2; if (next !== warnFor) {
+      warnFor = next;
+      const n = nameOf(next);
+      els['dw-img'].src = art(next);
+      els['dw-text'].textContent = `You have to be ${aOrAn(n)} or above to swim at this depth`;
+      els['dw-sub'].textContent = s.have.includes(next) ? `Swim as your ${n} to go deeper` : 'Keep eating and growing to swim deeper';
+      warnH = 0;
+    } } else warnT = Math.max(0, warnT - (dt || 0));
+    const on = warnT > 0 && !!warnFor;
+    if (els['depth-warn'].hidden === on) { els['depth-warn'].hidden = !on; els.hud.classList.toggle('deep-warn', on); els.depth.classList.toggle('at', on); warnH = 0; }
+    // the tip or note it would cover waits just above it (style.css reads --warn-h)
+    if (on && !warnH) { warnH = els['depth-warn'].offsetHeight; els.hud.style.setProperty('--warn-h', warnH + 'px'); }
+    if (!on) warnFor = '';
+  }
 
   // the boosts running now, with the seconds left (rebuilt only when the set of boosts changes)
   let boostKey = '';
@@ -1058,12 +1090,30 @@
   }
 
   // ---------- settings ----------
+  // Full screen (owner, 2026-12-30: "it needs to fill out the entire screen"). Where the browser lets a page go
+  // full screen (Android, tablets, computers), Settings has a button for it. An iPhone does not let a page hide
+  // its browser's bars (and Chrome on an iPhone also keeps gray strips over the notch and the home bar), so there
+  // Settings says how to add the game to the Home Screen: opened from there it has no browser bars at all
+  // (manifest.webmanifest and the apple-mobile-web-app tags in index.html). Inside the claude.ai page (a frame)
+  // neither applies, so neither shows.
+  const d0 = document;
+  const fullScreenOn = () => !!(d0.fullscreenElement || d0.webkitFullscreenElement);
+  const installed = () => navigator.standalone === true || window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  function fullScreenRow() {
+    let framed = true;
+    try { framed = window.self !== window.top; } catch (err) { /* a frame we cannot look out of */ }
+    if (installed()) return '';
+    if (d0.fullscreenEnabled || d0.webkitFullscreenEnabled) return `<div class="set two"><span>Full screen<small>Hide the browser's bars while you play</small></span><button class="pill" id="fullscreen">${fullScreenOn() ? 'Leave full screen' : 'Full screen'}</button></div>`;
+    if (!framed && G.touch) return `<p class="note" id="home-screen-tip">To fill the whole screen, add ${GAME} to your Home Screen: open your browser's Share menu and choose Add to Home Screen. Opened from there, it has no browser bars.</p>`;
+    return '';
+  }
   hud.openSettings = function () {
     const s = G.state, o = s.settings;
     const p = open('settings', `<h2>Settings</h2>
       ${row('music', 'Music', 'musicVol')}${row('sfx', 'Sound effects', 'sfxVol')}
       <label class="set"><span>Hunters and bosses<small>Barracuda, bonito, sailfish and tarpon chase every animal but the dolphin for a few seconds, then give up. Goliath groupers wait by the pilings and charge, great white sharks hunt the roosterfish and the dolphin, and the Boss Arena has two bosses. Being caught only empties your belly</small></span><input type="checkbox" id="hunters" ${o.hunters !== false ? 'checked' : ''}></label>
       <label class="set"><span>Calm mode<small>Fewer splashes and no screen shake</small></span><input type="checkbox" id="calm" ${o.calm ? 'checked' : ''}></label>
+      ${fullScreenRow()}
       <p class="note">The music is the Currents and Critters theme song. ${GAME} saves on this device. There is no chat, no ads, and nothing to buy with real money. Critter Coins are play money.</p>
       <div class="row"><button class="pill gold" id="resume" data-focus>Keep playing</button><button class="pill" id="reset">Start over</button></div>`);
     function row(k, label, vol) {
@@ -1074,6 +1124,16 @@
       $('#' + k + '-vol', p).oninput = e => { o[k + 'Vol'] = e.target.value / 100; G.applySettings(); };
     }
     $('#calm', p).onchange = e => { o.calm = e.target.checked; G.applySettings(); };
+    const fs = $('#fullscreen', p);
+    if (fs) {
+      const label = () => { fs.textContent = fullScreenOn() ? 'Leave full screen' : 'Full screen'; };
+      fs.onclick = () => {
+        const d = document, el = d.documentElement;
+        const go = fullScreenOn() ? (d.exitFullscreen || d.webkitExitFullscreen) : (el.requestFullscreen || el.webkitRequestFullscreen);
+        try { const r = go && go.call(fullScreenOn() ? d : el); if (r && r.catch) r.catch(() => {}); } catch (err) { /* the browser said no: nothing changes */ }
+      };
+      d0.addEventListener('fullscreenchange', label); d0.addEventListener('webkitfullscreenchange', label);
+    }
     $('#hunters', p).onchange = e => { o.hunters = e.target.checked; G.applySettings(); };
     $('#resume', p).onclick = () => hud.closePanel();
     $('#reset', p).onclick = () => hud.confirm('Start over from the beginning?', 'All your coins, upgrades and animals will be gone.', 'Start over', () => G.reset());

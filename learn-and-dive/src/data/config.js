@@ -335,8 +335,8 @@
     // chaseShare of your top speed; once close (dartRange from its mouth) it stops and shakes for `tell` seconds,
     // then darts dartSpeed x your top speed for dartTime seconds at where you will be. Swim the other way when it
     // shakes, hide in a school or by the piling, or Dash, and it misses; keep doing what you were doing and it
-    // gets you. Swimming into a hunter's mouth gets you caught too. Caught: your belly empties (never coins) and
-    // you start again at Critter Cove.
+    // gets you. Swimming into a hunter that is not after you gets you caught too, even one that has not seen you: it
+    // turns round and takes you (owner, 2026-12-30). Caught: your belly empties (never coins) and you start again at Critter Cove.
     // Feeding: every feedEvery seconds a hunter looks for one of its `feeds` within feedRange and darts after it
     // for at most feedTime seconds. It never takes a golden one, one near the hub, or one of the last feedKeep
     // of its kind in the water, so there is always food left for you.
@@ -386,11 +386,12 @@
     // makes it last longer. r: how far from you the ball swirls.
     school: { secs: 3, cooldown: 20, fish: 14, reach: 1400, r: [55, 120], spin: 2.2, size: 62 },
     // The hub at the top middle of the Pier, one above the other: Critter Cove, the leaderboard below it and the
-    // daily chest below that (owner, 2026-12-28). It was a safe place until 2026-12-30 (owner: "do not make the
-    // pier the safe zone"): now hunters swim through it and come for you there like anywhere else. All that is
-    // left is `food`: a hunter does not eat the other fish within this many world pixels of it, so there is
-    // always food by Critter Cove.
-    hub: { food: 400 },
+    // daily chest below that (owner, 2026-12-28). It is the one safe place, and only it (owner, 2026-12-30: "you
+    // should not be safe in the entire pier just the section of the pier that you spawn it at the top to the
+    // bottom on the daily chest"). Hunters keep `safe` world pixels away from the line from Critter Cove down to
+    // the chest, and never eat a fish that near it, so there is always food by Critter Cove; you are safe within
+    // `safe` - 150 of it. Everywhere else on the Pier they come for you.
+    hub: { safe: 400 },
     // The daily chest: opens again `hours` after you last opened it, with a timer on it (owner, 2026-12-28:
     // "have 24 hour timer on the chest"). base + perAnimal x animals met, and a free boost (the day's one).
     // No streaks: missing a day loses nothing.
