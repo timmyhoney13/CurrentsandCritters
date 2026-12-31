@@ -389,7 +389,8 @@ async function browserChecks() {
     "--window-size=1440,900", `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   let cdp = null;
   const asked = [];          // every request this test answered or refused, for the checks below
-  let wakesAt = 0;           // until then the game server is "asleep": its leaderboard answers wait (see below)
+  let wakesAt = 0;           // until then the game server is "asleep": its leaderboard and account answers wait (see below)
+  const linkMails = [];      // every recovery email the page asked the game server to confirm
   try {
     ok(gamePort > 0, "the game server started for the test");
     if (!gamePort) return;
@@ -423,7 +424,13 @@ async function browserChecks() {
           asked.push({ url: u.href, kind, to: "game server", method: p.request.method });
           const body = p.request.postData != null ? p.request.postData
             : (p.request.postDataEntries || []).map(e => Buffer.from(e.bytes || "", "base64").toString("utf8")).join("") || null;
-          if (u.pathname.startsWith("/api/learn-and-dive/") && Date.now() < wakesAt) await sleep(wakesAt - Date.now());
+          if (/^\/api\/(learn-and-dive|account)\//.test(u.pathname) && Date.now() < wakesAt) await sleep(wakesAt - Date.now());
+          // a recovery email: this game server has no mail service, so the answer of one that sent the link is given here
+          if (u.pathname === "/api/account/link-email") {
+            let b = {}; try { b = JSON.parse(body || "{}"); } catch (_) {}
+            linkMails.push({ idToken: b.idToken, email: b.email, at: Date.now() });
+            return json({ ok: true, verified: false, email: String(b.email || "").toLowerCase() });
+          }
           return answer(await askGameServer(gamePort, u.href, p.request.headers, p.request.method, body));
         }
         asked.push({ url: u.href, kind, to: "empty" });
@@ -838,6 +845,32 @@ async function browserChecks() {
     ok(forged.status === 403, "a device that does not hold the key cannot change someone's row (" + forged.status + ")");
     const fake = await boardCall(gamePort, "score", { idToken: "made up", nick: "Mean Name", animal: "mullet", coins: 999999, met: 40 });
     ok(fake.status === 401, "and a score with a token that does not check out is refused (" + fake.status + ")");
+
+    // ---- 8. a new account while the game server sleeps (owner, 2026-12-31: "when you create a new account it takes
+    // WAYYY To long to create"). Making the account is Firebase's work alone: the page comes back signed in at once,
+    // and the recovery email goes to the game server from there, its answer shown when it comes. Before, the button
+    // waited on the game server twice (the email, then a saved game a new account cannot have): up to a minute
+    // while a free Render server wakes up. ----
+    await newDevice();
+    wakesAt = Date.now() + 17000;  // a cold start measured 16.4 s
+    await cdp.eval(`document.getElementById('a-create').click()`); await sleep(200);
+    await fill("a-user", "Seastar"); await fill("a-pass", "reef2026ok"); await fill("a-mail", "Grownup@Example.com");
+    const madeAt = Date.now();
+    const made = await cdp.act(() => submit(), TITLE_UP + " && window.GULP_ACCOUNT.mode === 'account'");
+    const took = (Date.now() - madeAt) / 1000;
+    ok(!!made && took < 5, `a new account is made, and the page is back signed in, ${took.toFixed(1)} s after Create account, with the game server asleep`);
+    const MAILNOTE = `(document.getElementById('mail-note') || {}).textContent || ''`;
+    g = await cdp.eval(`({ hello: (document.getElementById('hello') || {}).textContent || '', mail: ${MAILNOTE}, name: window.GULP_ACCOUNT.name })`);
+    ok(g.name === "Seastar" && /signed in as Seastar/.test(g.hello), "it is the new account, and the title says so: " + g.hello);
+    ok(/Sending a link to grownup@example\.com/.test(g.mail), "the title says the recovery email's link is on its way: " + JSON.stringify(g.mail));
+    const answered = await waitFor(async () => { const m = await cdp.eval(MAILNOTE); return /We sent a link to grownup@example\.com/.test(m) ? m : null; }, 25000);
+    ok(!!answered && Date.now() >= wakesAt, "once the game server wakes, the title gives its answer: " + JSON.stringify(answered));
+    const seastar = [...FAKE_USERS.values()].find(u => u.email === "seastar@players.currentsandcritters.com");
+    ok(linkMails.length === 1 && !!seastar && linkMails[0].idToken === "tok:" + seastar.uid && linkMails[0].email === "Grownup@Example.com",
+      "the recovery email went to the game server once, with the new account's token: " + JSON.stringify(linkMails.map(m => m.email)));
+    await cdp.reload(TITLE_UP);
+    await sleep(1500);
+    ok(linkMails.length === 1 && !(await cdp.eval(MAILNOTE)), "a reload after that sends nothing again, and says nothing about it");
   } catch (err) {
     ok(false, "the browser run finished: " + (err && err.message));
   } finally {

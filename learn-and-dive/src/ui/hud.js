@@ -1323,6 +1323,22 @@
   // ---------- title ----------
   // The animal you are playing waits under the title; the Pier behind is a still picture until Play,
   // then the fish leaps from here into the water. The nickname is for the leaderboard: never required.
+  // The recovery email typed on Create account is sent after the page comes back signed in: the title says it is
+  // on its way, and the game server's answer replaces that line, or shows as a hint once the game has started
+  let mailWatched = false;
+  function watchMail(AC) {
+    if (mailWatched) return;
+    mailWatched = true;
+    let shown = AC.mailNote;
+    const look = () => {
+      if (AC.mailSending || !AC.mailNote || AC.mailNote === shown) return;
+      shown = AC.mailNote; AC.off(look);
+      const line = document.getElementById('mail-note');
+      if (line) line.textContent = shown; else hud.hint(shown, 9000);
+    };
+    AC.on(look);
+    look();
+  }
   hud.showTitle = function (hasSave, onPlay, hello) {
     const s = G.state, a = ST.animal(s) || {}, board = window.GULP_BOARD.enabled, AC = ACC(), web = site();
     // the website: 'choose' (the ways in), 'guest' (this tab plays as a guest), 'account' (signed in)
@@ -1339,6 +1355,7 @@
       </header>
       <section class="title-card" aria-label="Your animal">
         ${hello ? '<p class="auth-hello" id="hello" role="status"></p>' : ''}
+        ${web && AC.mailNote ? '<p class="auth-hello" id="mail-note" role="status"></p>' : ''}
         <div class="title-animal">
           <img class="title-fish" id="title-fish" alt="">
           <div class="title-who"><small>${hasSave ? 'You swim as the' : 'You start as a'}</small><p class="you-are" id="you-are"></p><p class="title-stats" id="title-stats"></p></div>
@@ -1356,6 +1373,7 @@
     document.body.appendChild(t);
     const fish = $('#title-fish', t), note = named ? $('#name-note', t) : null, inp = named ? nameInput() : null;
     if (hello) $('#hello', t).textContent = hello;
+    if (web && AC.mailNote) { $('#mail-note', t).textContent = AC.mailNote; if (AC.mailSending) watchMail(AC); }
     fish.src = art(s.animal); fish.alt = nameOf(s.animal);
     if (a.faces === 'left') fish.style.scale = '-1 1'; // face the way it is about to leap
     $('#you-are', t).textContent = nameOf(s.animal);

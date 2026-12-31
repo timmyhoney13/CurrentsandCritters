@@ -37,6 +37,7 @@
   const MARK = 'gulp.account';       // localStorage: the account signed in on this device {uid, name, how}
   const GUEST = 'gulp.guest';         // sessionStorage: this tab plays as a guest
   const NOTE = 'gulp.note';           // sessionStorage: a line to show after a reload
+  const MAIL = 'gulp.mail';           // sessionStorage: the recovery email typed on Create account, sent after the reload
   const LEGACY = 'gulp.save', LEGACY_BAK = 'gulp.save.bak', BEFORE = 'gulp.save.before-account';
   const PUSH_MS = 120000, WAIT_MS = 30000;
   const probe = st => { try { const k = '__gulp_a'; st.setItem(k, '1'); st.removeItem(k); return st; } catch (e) { return null; } };
@@ -63,13 +64,18 @@
   const coinsOf = raw => { try { const s = typeof raw === 'string' ? JSON.parse(raw) : raw; const c = s && s.life && +s.life.coins; return isFinite(c) && c >= 0 ? c : -1; } catch (e) { return -1; } };
 
   let mode = 'off', mark = null, store = null, legacy = null, saveKey = 'gulp.save';
+  let mailNote = '', mailSending = false;   // the recovery email typed on Create account: what the title says about it
   // Decide where this visit's game is, before the game reads it (main.js asks first thing).
   // mode: 'account' (signed in on this device), 'guest' (this tab chose to play as a guest), 'choose' (the title asks)
   function boot(ST) {
     saveKey = ST.SAVE_KEY;
     if (!SITE) return null;
     mark = readMark();
-    if (mark && ls) { mode = 'account'; store = accountBox(mark.uid); }
+    if (mark && ls) {
+      mode = 'account'; store = accountBox(mark.uid);
+      const mail = ss && ss.getItem(MAIL);
+      if (mail) { mailNote = `Sending a link to ${mail.toLowerCase()} for a grown-up to confirm.`; mailSending = true; }
+    }
     else if (ss && ss.getItem(GUEST)) { mode = 'guest'; store = box(ss, 'gulp.guest.'); }
     else { mode = 'choose'; store = memory(); }
     // a game saved on this device before accounts: offered to the first account that signs in here
@@ -111,7 +117,11 @@
       settle();
       notify();
       return true;
-    })().catch(e => { status = 'broken'; console.warn('[account] ' + (e && e.message)); notify(); return false; });
+    })().catch(e => {
+      status = 'broken'; console.warn('[account] ' + (e && e.message));
+      if (mailSending) mailSaid('The recovery email could not be added just now. Add it later in Settings.');
+      notify(); return false;
+    });
     return loading;
   }
   // Google works only on the domains Firebase lists; ask, so the button is shown only where it can work
@@ -125,6 +135,7 @@
     if (mode !== 'account') return;
     if (!user || user.uid !== mark.uid) {
       writeMark(null); lost = true;
+      try { if (ss) ss.removeItem(MAIL); } catch (e) { /* fine */ }
       // its copy of the game stays on this device, and comes back the next time that account signs in here
       if (!window.Gulp || !window.Gulp.playing) { say('You were signed out on this device. Sign in again to keep playing your game.'); location.reload(); }
       else if (window.GULP_HUD) window.GULP_HUD.hint('You were signed out on this device. Your game is not being saved. Sign in again from Settings.', 8000);
@@ -132,7 +143,18 @@
       return;
     }
     syncOnStart();
+    sendMail();
   }
+  // The recovery email typed on Create account goes to the game server from the page that came back signed in,
+  // so making the account never waits for the server (a free Render server can take a minute to wake up)
+  async function sendMail() {
+    const email = ss && ss.getItem(MAIL);
+    if (!email) return;
+    const said = await addEmail(email);
+    try { ss.removeItem(MAIL); } catch (e) { /* sent once either way */ }
+    mailSaid(said);
+  }
+  function mailSaid(text) { mailNote = text; mailSending = false; notify(); }
 
   async function token() {
     if (!(await load()) || !auth || !auth.currentUser) return '';
@@ -220,8 +242,10 @@
     } catch (e) { return { ok: false, why: authProblem(e && e.code) }; }
     // the card game fills in its own profile from this the first time the account opens it
     try { await cred.user.updateProfile({ displayName: name }); } catch (e) { /* only a backstop */ }
-    let emailNote = '';
-    if (email) emailNote = await addEmail(email, cred.user);
+    // the recovery email is sent from the page that comes back signed in (sendMail), not waited for here
+    let emailNote = '', carried = false;
+    if (email && ss) { try { ss.setItem(MAIL, email); carried = true; } catch (e) { carried = false; } }
+    if (email && !carried) emailNote = await addEmail(email, cred.user);  // no sessionStorage to carry it across
     return finish(cred.user, name, 'password', true, emailNote);
   }
   // Google: called straight from the button's click, so the window it opens counts as one the player asked for
@@ -260,11 +284,15 @@
     if (!u || !u.uid) return { ok: false, why: 'Could not sign you in just now. Try again in a moment.' };
     const uid = u.uid, mine = accountBox(uid, true);
     let cloud = null, reached = false;
-    try {
-      const tok = await u.getIdToken();
-      const { code, out } = await post(SERVER + '/api/learn-and-dive/save/get', { idToken: tok });
-      if (code === 200) { reached = true; cloud = out.save && typeof out.save === 'object' ? JSON.stringify(out.save) : null; }
-    } catch (e) { /* the game decides from what is here, and the server's rule sorts it out on the next save */ }
+    // An account made a moment ago has no game on the server, so the server is not asked: it may be asleep, and
+    // a free Render server takes 16 s or more to wake (Create account used to wait for it)
+    if (!isNew) {
+      try {
+        const tok = await u.getIdToken();
+        const { code, out } = await post(SERVER + '/api/learn-and-dive/save/get', { idToken: tok });
+        if (code === 200) { reached = true; cloud = out.save && typeof out.save === 'object' ? JSON.stringify(out.save) : null; }
+      } catch (e) { /* the game decides from what is here, and the server's rule sorts it out on the next save */ }
+    }
     const guestRaw = ss && ss.getItem('gulp.guest.' + saveKey);
     const options = [cloud, mine.getItem(saveKey), guestRaw, legacy && legacy.raw].filter(Boolean);
     let best = null;
@@ -389,6 +417,7 @@
     get mode() { return mode; }, get status() { return status; }, get googleOk() { return googleOk; },
     get signedIn() { return mode === 'account' && !lost; }, get lost() { return lost; },
     get name() { return mark ? mark.name : ''; }, get how() { return mark ? mark.how : ''; }, get legacy() { return legacy; },
+    get mailNote() { return mailNote; }, get mailSending() { return mailSending; },
     on: f => listeners.add(f), off: f => listeners.delete(f),
     boot, load, signIn, create, google, forgot, addEmail, playAsGuest, signOut, startOver, token, pushNow, takeNote, keep, kept,
     // the token from the last few minutes, for a request sent as the page goes away (no time to ask Firebase)
