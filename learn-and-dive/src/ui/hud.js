@@ -105,6 +105,8 @@
           <img class="depth-you" id="depth-you" alt="">
           <div class="zone-tag" id="zone-tag"></div>
         </div>
+        <button class="minimap" id="minimap" aria-label="Map: open the Ocean Map"><canvas id="mm-canvas" aria-hidden="true"></canvas></button>
+        <div class="stick" id="stick" hidden aria-hidden="true"><i class="stick-knob" id="stick-knob"></i></div>
         <div class="actions">
           <button class="jump" id="btn-jump" aria-label="Jump out of the water (space bar)">${icon('jump')}<span>Jump</span></button>
           <button class="ability" id="btn-ability" hidden></button>
@@ -127,7 +129,7 @@
       </div>
       <div class="veil" id="veil" hidden></div>
       <div class="panel-root" id="panel-root"></div>`;
-    for (const id of ['hud', 'hud-face', 'hud-name', 'hud-belly', 'belly-fill', 'belly-text', 'coin-n', 'coin-icon', 'hud-coins', 'grow-fg', 'bird-fg', 'birdclock', 'bird-face', 'btn-ability', 'btn-jump', 'hint', 'toasts', 'veil', 'panel-root', 'shop-dot', 'depth', 'next', 'next-img', 'next-name', 'next-time', 'next-fill', 'racebar', 'race-n', 'race-t', 'race-fill', 'crab', 'crab-sell', 'crab-buy', 'crab-v', 'depth-ok', 'depth-lim', 'depth-next', 'depth-you', 'depth-food', 'zone-tag', 'boosts', 'tasks', 'tasks-head', 'tasks-list', 'tasks-n', 'bossbar', 'boss-face', 'boss-name', 'boss-say', 'boss-pips', 'side-fact', 'sf-head', 'sf-img', 'sf-kind', 'sf-name', 'fact-text', 'cycle', 'cy-title', 'cy-food', 'cy-animal', 'cy-animal-img', 'cy-animal-txt', 'cy-coins', 'cy-coins-txt', 'cy-go']) els[id] = document.getElementById(id);
+    for (const id of ['hud', 'hud-face', 'hud-name', 'hud-belly', 'belly-fill', 'belly-text', 'coin-n', 'coin-icon', 'hud-coins', 'grow-fg', 'bird-fg', 'birdclock', 'bird-face', 'btn-ability', 'btn-jump', 'hint', 'toasts', 'veil', 'panel-root', 'shop-dot', 'depth', 'next', 'next-img', 'next-name', 'next-time', 'next-fill', 'racebar', 'race-n', 'race-t', 'race-fill', 'crab', 'crab-sell', 'crab-buy', 'crab-v', 'depth-ok', 'depth-lim', 'depth-next', 'depth-you', 'depth-food', 'zone-tag', 'boosts', 'tasks', 'tasks-head', 'tasks-list', 'tasks-n', 'bossbar', 'boss-face', 'boss-name', 'boss-say', 'boss-pips', 'side-fact', 'sf-head', 'sf-img', 'sf-kind', 'sf-name', 'fact-text', 'cycle', 'cy-title', 'cy-food', 'cy-animal', 'cy-animal-img', 'cy-animal-txt', 'cy-coins', 'cy-coins-txt', 'cy-go', 'minimap', 'mm-canvas', 'stick', 'stick-knob', 'btn-journal']) els[id] = document.getElementById(id);
     els['crab-sell'].onclick = () => { if (!G.sell()) { A.sfx.nope(); hud.hint('Your belly is empty. Gulp some food first', 2500); } };
     els['crab-buy'].onclick = () => hud.openShop();
     // the fun fact card on the right side: open on a big screen, folded to its title on a phone (a tap opens it;
@@ -138,6 +140,8 @@
     els.next.onclick = () => { A.sfx.tap(); factFold(!els['side-fact'].classList.contains('folded')); };
     els['cy-go'].onclick = () => hud.offerCycle(true);
     $('#btn-journal').onclick = () => hud.openJournal('animals');
+    els.minimap.onclick = () => { A.sfx.tap(); hud.openJournal('map'); };
+    setupStick();
     $('#hud-who').onclick = () => hud.openJournal('animals');
     $('#btn-settings').onclick = () => hud.openSettings();
     els['btn-ability'].onclick = () => G.pier().useAbility();
@@ -369,10 +373,10 @@
     els['hud-face'].src = art(s.animal);
     els['hud-face'].style.transform = (ST.animal(s) || {}).faces === 'left' ? 'scaleX(-1)' : ''; // face into the screen
     els['hud-name'].textContent = nameOf(s.animal);
-    const ab = { roosterfish: ['dash', 'Dash'], 'bottlenose-dolphin': ['whistle', 'Whistle'] }[s.animal];
+    const ab = { sardine: [null, 'School', 'sardine'], roosterfish: ['dash', 'Dash'], 'bottlenose-dolphin': ['whistle', 'Whistle'] }[s.animal];
     const b = els['btn-ability'];
     b.hidden = !ab;
-    if (ab) { b.innerHTML = `${icon(ab[0])}<span>${ab[1]}</span><i class="cool"></i>`; b.setAttribute('aria-label', ab[1] + ' (space bar, or click or tap the water)'); }
+    if (ab) { b.innerHTML = `${ab[2] ? `<img src="${art(ab[2])}" alt="">` : icon(ab[0])}<span>${ab[1]}</span><i class="cool"></i>`; b.setAttribute('aria-label', ab[1] + ' (space bar, or click or tap the water)'); }
     els['btn-jump'].setAttribute('aria-label', ab ? 'Jump out of the water' : 'Jump out of the water (space bar)');
     // depth gauge: your face shows where you are; the next bigger animal shows how deep it can go
     els['depth-you'].src = art(s.animal);
@@ -396,6 +400,98 @@
       els['depth-next'].classList.toggle('unknown', !s.found.includes(next));
     }
   };
+
+  // ---------- the joystick (owner, 2026-12-30: a stick "in the bottom left for the mobile version") ----------
+  // Only on a touch screen: shown when the main pointer is a finger, or after the first touch anywhere. Hold it and
+  // push: the critter swims that way, faster the further you push; let go and it glides to a stop. It sets
+  // Gulp.stick (x and y from -1 to 1) for the game to read (pier updatePlayer). A finger on the water still
+  // steers too, and the Jump and ability buttons work with another thumb at the same time.
+  function setupStick() {
+    const st = els.stick, knob = els['stick-knob'];
+    let id = null;
+    const show = () => { if (!st.hidden) return; st.hidden = false; els.hud.classList.add('touch'); G.touch = true; };
+    if (window.matchMedia('(pointer: coarse)').matches) show();
+    window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') show(); }, { capture: true, passive: true });
+    const move = e => {
+      const r = st.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, max = r.width / 2 - knob.offsetWidth / 4;
+      let dx = e.clientX - cx, dy = e.clientY - cy;
+      const d = Math.hypot(dx, dy), k = d > max ? max / d : 1;
+      dx *= k; dy *= k;
+      knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      G.stick = { x: dx / max, y: dy / max };
+    };
+    const end = e => {
+      if (e.pointerId !== id) return;
+      id = null; G.stick = null; knob.style.transform = ''; st.classList.remove('on');
+    };
+    st.addEventListener('pointerdown', e => {
+      if (id != null) return;
+      id = e.pointerId; e.preventDefault();
+      try { st.setPointerCapture(id); } catch (err) { /* the pointer is already gone */ }
+      st.classList.add('on'); A.unlock(); move(e);
+    });
+    st.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+    st.addEventListener('pointerup', end);
+    st.addEventListener('pointercancel', end);
+    st.addEventListener('lostpointercapture', end);
+    window.addEventListener('blur', () => end({ pointerId: id }));
+  }
+
+  // ---------- the mini map (owner, 2026-12-30: "make a mini map in the top right conrern") ----------
+  // Where you are, in the top right corner: the water you are in, drawn small from its own painting (the Pier's
+  // water, or the whole place you swam into), with you on it (your animal's picture in a cream circle), Critter
+  // Cove (the hermit crab) and the ways out to the other places (each place's badge; faded while your animal
+  // cannot go in yet). The game says what is where (pier mapInfo); the painting is drawn once for each place,
+  // and the marks a few times a second. A click or tap on it opens the Ocean Map in the journal.
+  const mini = { key: null, bg: null, w: 0, h: 0, imgs: {}, t: 1, fit: null };
+  hud.mini = mini;
+  function miniImg(src) { let i = mini.imgs[src]; if (!i) { i = mini.imgs[src] = new Image(); i.src = src; } return i; }
+  const ready = i => i.complete && i.naturalWidth > 0;
+  function drawMini(pier, dt) {
+    mini.t += dt;
+    if (mini.t < 0.12 || !pier || !pier.mapInfo || els.minimap.offsetWidth === 0) return;
+    mini.t = 0;
+    const info = pier.mapInfo(); if (!info) return;
+    const cv = els['mm-canvas'], dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; mini.key = null; }
+    const R = info.rect, k = Math.min(W / R.w, H / R.h), mw = R.w * k, mh = R.h * k, ox = (W - mw) / 2, oy = (H - mh) / 2;
+    const at = (x, y) => [ox + (x - R.x0) * k, oy + (y - R.y0) * k];
+    if (mini.key !== info.key) {
+      // the painting, once per place (again if its pictures were still loading)
+      const pieces = info.paint.map(q => Object.assign({ img: miniImg(q.src) }, q));
+      if (pieces.every(q => ready(q.img))) {
+        const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+        const g = bg.getContext('2d');
+        g.save(); g.beginPath(); g.rect(ox, oy, mw, mh); g.clip();
+        for (const q of pieces) {
+          const iw = q.img.naturalWidth, ih = q.img.naturalHeight, [x, y] = at(q.x, q.y);
+          g.drawImage(q.img, q.sx * iw, q.sy * ih, q.sw * iw, q.sh * ih, x, y, q.w * k, q.h * k);
+        }
+        g.restore();
+        mini.bg = bg; mini.key = info.key;
+      } else mini.bg = null;
+    }
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, W, H);
+    if (mini.bg) c.drawImage(mini.bg, 0, 0);
+    const mark = (src, x, y, size, alpha) => {
+      const i = miniImg(src); if (!ready(i)) return;
+      const s = size * dpr, f = Math.min(s / i.naturalWidth, s / i.naturalHeight), w = i.naturalWidth * f, hh = i.naturalHeight * f, [px, py] = at(x, y);
+      c.globalAlpha = alpha == null ? 1 : alpha; c.drawImage(i, px - w / 2, py - hh / 2, w, hh); c.globalAlpha = 1;
+    };
+    const small = hud.phone() ? 0.8 : 1;
+    for (const m of info.marks) mark(m.img, m.x, m.y, (m.size || 20) * small, m.open === false ? 0.45 : 1);
+    // you: your animal in a cream circle with a navy ring, like your picture at the top left
+    const [yx, yy] = at(info.you.x, info.you.y), rr = 12 * small * dpr;
+    c.beginPath(); c.arc(yx, yy, rr, 0, Math.PI * 2); c.fillStyle = '#fffaf1'; c.fill(); c.lineWidth = 2.5 * dpr; c.strokeStyle = '#15325c'; c.stroke();
+    const yi = miniImg(info.you.img);
+    if (ready(yi)) {
+      const f = (rr * 1.75) / Math.max(yi.naturalWidth, yi.naturalHeight), w = yi.naturalWidth * f, hh = yi.naturalHeight * f;
+      c.save(); c.translate(yx, yy); if (info.you.flip) c.scale(-1, 1); c.drawImage(yi, -w / 2, -hh / 2, w, hh); c.restore();
+    }
+    mini.fit = { ox: ox / dpr, oy: oy / dpr, k: k / dpr, R, you: [yx / dpr, yy / dpr] }; // for tests: where you are drawn, in CSS pixels
+  }
 
   // called every frame
   hud.update = function (dt) {
@@ -432,6 +528,7 @@
       els['depth-lim'].hidden = lim > 0.995;
       els['depth-you'].style.top = (d.you * 100).toFixed(1) + '%';
     }
+    drawMini(pier, dt);
     drawBoosts(s);
     drawNext(s);
     drawCycle(s);
@@ -464,18 +561,74 @@
   }
 
   hud.show = function (on) { els.hud.hidden = !on; };
+  // a dot on the journal button: new animals to read about (on a phone there is no note for them)
+  hud.journalDot = on => { if (els['btn-journal']) els['btn-journal'].classList.toggle('has-new', !!on); };
 
   // ---------- hints and toasts ----------
+  // On a phone (the narrow layout, or a phone held sideways) the notes keep out of the way (owner, 2026-12-30:
+  // "make sure there aren't to many pop ups on the mobile version because u can barely see"): one note at a time,
+  // smaller, in one spot under the top bar, never over the middle of the water. Every note has a kind:
+  //   alert  danger now (a hunter after you, a boss, a catch): shown at once, in place of whatever is up
+  //   teach  how to play, mostly the first time: shown once the note before it has had its moment
+  //   note   something good or worth a glance (coins, a badge, a finished task): its title only, briefly
+  //   info   nice to know (new animals in the journal, a bird flying by, a place's description, Auto Sell's coins):
+  //          not shown on a phone at all; the journal button gets a dot for new animals instead
+  // A note that has to wait waits for the one before it; only the most important one waits, and not for long.
+  // On a bigger screen nothing changes: hints along the bottom, and up to two notes in the middle.
+  const PHONE = window.matchMedia('(max-width: 640px), (max-height: 480px)');
+  hud.phone = () => PHONE.matches;
+  const RANK = { info: 0, note: 1, teach: 2, alert: 3 };
+  let slot = null, waiting = null;
+  hud.noteLog = []; // what a phone showed, oldest first (for tests)
+  function phoneNote(n) {
+    if (!(n.kind in RANK)) n.kind = 'note';
+    if (n.kind === 'info') return;
+    const now = performance.now(), up = slot && slot.el.isConnected && !slot.gone;
+    if (up && RANK[n.kind] < 3 && (now - slot.at < 1200 || RANK[n.kind] < slot.rank)) {
+      if (!waiting || RANK[n.kind] >= RANK[waiting.kind] || now - waiting.at > 6000) waiting = Object.assign(n, { at: now });
+      return;
+    }
+    showPhoneNote(n);
+  }
+  function showPhoneNote(n) {
+    if (slot) dropSlot(slot, true);
+    // a note still fading out would push this one down, over the middle of the screen: it goes at once
+    for (const old of els.toasts.querySelectorAll('.toast.out')) old.remove();
+    const r = RANK[n.kind], title = n.title, sub = r >= 2 ? n.sub : ''; // a plain note shows its title only
+    const el = h('div', { class: 'toast slim k-' + n.kind }, `${n.img ? `<img src="${n.img}" alt="">` : ''}<div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div>`);
+    els.toasts.appendChild(el);
+    const ms = r === 1 ? 2200 : Math.min(r === 3 ? 4500 : 6000, n.ms || 4000);
+    const me = slot = { el, rank: r, at: performance.now(), hint: !!n.hint, gone: false };
+    me.timer = setTimeout(() => endSlot(me), ms);
+    hud.noteLog.push(n.kind + ': ' + title); if (hud.noteLog.length > 40) hud.noteLog.shift();
+  }
+  function dropSlot(me, now) {
+    if (me.gone) return;
+    me.gone = true; clearTimeout(me.timer);
+    if (now) me.el.remove(); else { me.el.classList.add('out'); setTimeout(() => me.el.remove(), 450); }
+  }
+  function endSlot(me) {
+    dropSlot(me, false);
+    if (slot !== me) return;
+    slot = null;
+    const w = waiting; waiting = null;
+    if (w && performance.now() - w.at < 6000) setTimeout(() => { if (!slot) showPhoneNote(w); else phoneNote(w); }, 200);
+  }
   let hintTimer = 0;
-  hud.hint = function (text, ms) {
+  hud.hint = function (text, ms, kind) {
+    if (hud.phone()) { els.hint.textContent = text; phoneNote({ kind: kind || 'teach', title: text, ms, hint: true }); return; }
     clearTimeout(hintTimer);
     els.hint.textContent = text; els.hint.hidden = false;
     els.hint.classList.remove('in'); void els.hint.offsetWidth; els.hint.classList.add('in');
     if (ms) hintTimer = setTimeout(() => hud.clearHint(), ms);
   };
-  hud.clearHint = () => { els.hint.hidden = true; };
+  hud.clearHint = () => {
+    els.hint.hidden = true;
+    if (slot && slot.hint) { const me = slot; dropSlot(me, true); slot = null; if (waiting) { const w = waiting; waiting = null; showPhoneNote(w); } }
+  };
   hud.toastLog = [];
-  hud.toast = function (title, sub, img) {
+  hud.toast = function (title, sub, img, kind) {
+    if (hud.phone()) { hud.toastLog.push(title + (sub ? ': ' + sub : '')); if (hud.toastLog.length > 30) hud.toastLog.shift(); phoneNote({ kind: kind || 'note', title, sub, img }); return; }
     const t = h('div', { class: 'toast' }, `${img ? `<img src="${img}" alt="">` : icon('star', 'big')}<div><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div>`);
     els.toasts.appendChild(t);
     hud.toastLog.push(title + (sub ? ': ' + sub : '')); if (hud.toastLog.length > 30) hud.toastLog.shift(); // the last few notes, for tests
@@ -526,6 +679,13 @@
       case 'birdbuddy': { const f = v => `${v.coins} coins every ${v.every} s`; return [f(e0), top ? null : f(e1), '']; }
       case 'betterfish': { const f = v => Math.round(v * 100) + '%'; return [f(e0), top ? null : f(e1), 'of food golden']; }
       case 'morefish': return [x(e0), top ? null : x(e1), 'fish'];
+      case 'growth': return [x(e0), top ? null : x(e1), 'growth'];
+      case 'sneaky': { const f = v => Math.round(v * 100) + '%'; return [f(e0), top ? null : f(e1), 'hunter sight']; }
+      case 'treasure': return [x(e0), top ? null : x(e1), 'chest coins'];
+      case 'shell': { const f = v => Math.round(v * 100) + '%'; return [f(e0), top ? null : f(e1), 'of your food kept']; }
+      case 'racer': return [x(e0), top ? null : x(e1), 'race rewards'];
+      case 'boostkeep': return [x(e0), top ? null : x(e1), 'boost time'];
+      case 'ability': return [x(e0), top ? null : x(e1), 'ability'];
     }
     return null;
   }
@@ -571,9 +731,10 @@
         };
         list.appendChild(row);
       }
-      const soon = C.UPGRADES.filter(u => u.live && s.life.sales < u.opensAfter).length;
+      // the next upgrade opens after more Critter Coins earned in all (C.UPGRADES opensAt), never by itself
+      const nx = ST.nextUpgrade(s);
       if (!list.children.length) list.appendChild(h('p', { class: 'empty' }, 'Fill your belly, then trade your food at Critter Cove. Upgrades open after your first trade. Boosts are ready now.'));
-      else if (soon) list.appendChild(h('p', { class: 'soon' }, `${soon} more upgrade${soon > 1 ? 's' : ''} appear${soon > 1 ? '' : 's'} as you keep trading at Critter Cove.`));
+      else if (nx) list.appendChild(h('p', { class: 'soon' }, `Earn ${fmt(nx.coins)} more Critter Coins and the next upgrade opens.${nx.after ? ` ${nx.after} more after that.` : ''}`));
     }
     function drawBoostShop(box) {
       box.appendChild(h('p', { class: 'mk-note' }, 'Short power-ups. Buying one while it runs adds more time. Prices grow as your animal grows.'));
@@ -625,6 +786,7 @@
 
   // ---------- journal ----------
   hud.openJournal = function (tab) {
+    hud.journalDot(false);
     const board = window.GULP_BOARD.enabled; // both copies have a leaderboard now (src/core/board.js)
     if (tab === 'board' && !board) tab = 'records';
     const p = open('journal', `<div class="tabs" role="tablist">

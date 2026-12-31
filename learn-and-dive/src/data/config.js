@@ -248,40 +248,61 @@
   // more of each upgrade"). cost(level) = round(base * growth^level). Every level does something you can see:
   // the Market shows what it does now and what the next level does. `live` = works in this build;
   // the shop only ever shows live upgrades, so nothing on screen is a placeholder.
-  // `opensAfter` = lifetime sales before it appears (introduce gradually).
+  // `opensAt` = Critter Coins earned in all (s.life.coins: spending never lowers it) before it appears in the
+  // Market. Owner, 2026-12-30: "way more upgrades" and "you unlock the other upgrades way to fast": all 12 were
+  // open after 8 trades, about 3 minutes for a quick player and 8 for a young child. So there are 19 now, and
+  // each opens at about 1.4 times the coins of the one before, so in coins every gap is longer than the last.
+  // Coins come in faster as you grow, but not that much faster, so in play time the gaps grow too, apart from a
+  // few small dips where coins come in unevenly around an Ocean Cycle (tools/simulate-economy.js
+  // --upgrades prints when each opens and is first bought; the last opens after about 70 minutes for a quick player
+  // and 85 for a young child). The Market says how many more coins open the next one. Trades were
+  // the measure until then, but a bigger belly means fewer trips, and a new Ocean Cycle (a small belly again)
+  // means more, so trades gave uneven gaps. The automatic ones (Auto Gulp, the "auto collect", and Auto Sell) open
+  // late and cost the most. A picture's `iconWhy` shows when you point at it, so each is a real fact.
   const UPGRADES = [
-    { id: 'capacity', name: 'Gulp Capacity', icon: 'peruvian-pelican', iconWhy: "a pelican's throat pouch holds a big gulp", say: 'Hold more food in your belly.', live: true, max: 30, base: 6, growth: 1.3, opensAfter: 1,
+    { id: 'capacity', name: 'Gulp Capacity', icon: 'peruvian-pelican', iconWhy: "a pelican's throat pouch holds a big gulp", say: 'Hold more food in your belly.', live: true, max: 30, base: 6, growth: 1.3, opensAt: 1,
       effect: l => 8 + l * 5, unit: 'belly space' },
-    { id: 'speed', name: 'Speedy Fins', icon: 'sailfish', iconWhy: "sailfish are some of the fastest fish in the sea", say: 'Swim faster.', live: true, max: 20, base: 8, growth: 1.36, opensAfter: 1,
+    { id: 'speed', name: 'Speedy Fins', icon: 'sailfish', iconWhy: "sailfish are some of the fastest fish in the sea", say: 'Swim faster.', live: true, max: 20, base: 8, growth: 1.36, opensAt: 15,
       effect: l => 1 + l * 0.06, unit: 'x speed' },
-    { id: 'mouth', name: 'Big Mouth', icon: 'whale-shark', iconWhy: "the whale shark has one of the widest mouths of any fish", say: 'Gulp food from farther away.', live: true, max: 20, base: 14, growth: 1.36, opensAfter: 2,
+    { id: 'mouth', name: 'Big Mouth', icon: 'whale-shark', iconWhy: "the whale shark has one of the widest mouths of any fish", say: 'Gulp food from farther away.', live: true, max: 20, base: 14, growth: 1.36, opensAt: 40,
       effect: l => 1 + l * 0.07, unit: 'x mouth size' },
-    { id: 'golden', name: 'Golden Gulp', icon: 'mahi-mahi', iconWhy: "mahi mahi shine gold and green", say: 'Get more Critter Coins every time you trade.', live: true, max: 25, base: 20, growth: 1.34, opensAfter: 3,
+    { id: 'golden', name: 'Golden Gulp', icon: 'mahi-mahi', iconWhy: "mahi mahi shine gold and green", say: 'Get more Critter Coins every time you trade.', live: true, max: 25, base: 20, growth: 1.34, opensAt: 90,
       effect: l => 1 + l * 0.15, unit: 'x coins' },
-    { id: 'bloom', name: 'Plankton Bloom', icon: 'manta-ray', iconWhy: "manta rays gather where plankton is thick", say: 'More plankton drifts through the Pier.', live: true, max: 15, base: 25, growth: 1.4, opensAfter: 3,
+    { id: 'bloom', name: 'Plankton Bloom', icon: 'manta-ray', iconWhy: "manta rays gather where plankton is thick", say: 'More plankton drifts through the Pier.', live: true, max: 15, base: 25, growth: 1.4, opensAt: 160,
       effect: l => 1 + l * 0.15, unit: 'x plankton' },
-    { id: 'magnet', name: 'Critter Magnet', icon: 'loggerhead-sea-turtle', iconWhy: "loggerheads find their way using Earth's magnetic field", say: 'Nearby food floats toward your mouth.', live: true, max: 15, base: 40, growth: 1.4, opensAfter: 5,
-      effect: l => l * 25, unit: 'pull range' },
-    { id: 'power', name: 'Gulp Power', icon: 'goliath-grouper', iconWhy: "groupers gulp prey with powerful suction", say: 'Every gulp grabs extra food close by.', live: true, max: 10, base: 50, growth: 1.5, opensAfter: 5,
-      effect: l => l, unit: 'extra per gulp' },
-    { id: 'autogulp', name: 'Auto Gulp', icon: 'sea-anemone', iconWhy: "an anemone catches food that drifts into its tentacles", say: 'Gulp nearby food all by yourself, now and then.', live: true, max: 10, base: 80, growth: 1.5, opensAfter: 7,
-      effect: l => l ? { every: Math.max(0.6, +(2.6 - l * 0.2).toFixed(1)), range: 110 + l * 20, count: 1 + Math.ceil(l / 2) } : null, unit: '' },
-    { id: 'autosell', name: 'Auto Sell', icon: 'hermit-crab', iconWhy: "the hermit crab keeps Critter Cove", say: 'When your belly is full, trade from anywhere.', live: true, max: 3, base: 120, growth: 2.2, opensAfter: 8,
-      effect: l => [0, 0.8, 0.9, 1][l], unit: 'x when full' },
-    { id: 'birdbuddy', name: 'Bird Buddy', icon: 'california-gull', iconWhy: "the gull brings the gifts", say: 'Birds visit more often and bring bigger gifts.', live: true, max: 15, base: 60, growth: 1.4, opensAfter: 4,
+    { id: 'birdbuddy', name: 'Bird Buddy', icon: 'california-gull', iconWhy: "the gull brings the gifts", say: 'Birds visit more often and bring bigger gifts.', live: true, max: 15, base: 60, growth: 1.4, opensAt: 260,
       effect: l => ({ every: Math.max(25, 70 - l * 3), coins: 12 + l * 10 }), unit: '' },
+    { id: 'magnet', name: 'Critter Magnet', icon: 'loggerhead-sea-turtle', iconWhy: "loggerheads find their way using Earth's magnetic field", say: 'Nearby food floats toward your mouth.', live: true, max: 15, base: 80, growth: 1.4, opensAt: 400,
+      effect: l => l * 25, unit: 'pull range' },
+    { id: 'growth', name: 'Super Growth', icon: 'staghorn-coral', iconWhy: 'staghorn coral is one of the fastest-growing corals', say: 'Every bite helps you grow more, so you grow into the next animal sooner.', live: true, max: 10, base: 130, growth: 1.45, opensAt: 600,
+      effect: l => 1 + l * 0.05, unit: 'x growth' },
+    { id: 'power', name: 'Gulp Power', icon: 'goliath-grouper', iconWhy: "groupers gulp prey with powerful suction", say: 'Every gulp grabs extra food close by.', live: true, max: 10, base: 160, growth: 1.5, opensAt: 900,
+      effect: l => l, unit: 'extra per gulp' },
     // owner, 2026-12-28: "an upgrade that spawns better fish and another one that spawns more fish that is more
     // expensive". Better Fish: some food and fish come out golden (worth ECONOMY.golden times the coins and growth).
-    // More Fish: more sardines, adult fish and squid, in the Pier and its places; it costs the most.
-    { id: 'betterfish', name: 'Better Fish', icon: 'king-salmon', iconWhy: 'king salmon are the biggest of the Pacific salmon', say: 'Some food and fish come out golden: worth three times the coins and twice the growth.', live: true, max: 20, base: 90, growth: 1.42, opensAfter: 4,
+    // More Fish: more sardines, adult fish and squid, in the Pier and its places; it costs more than Better Fish.
+    { id: 'betterfish', name: 'Better Fish', icon: 'king-salmon', iconWhy: 'king salmon are the biggest of the Pacific salmon', say: 'Some food and fish come out golden: worth three times the coins and twice the growth.', live: true, max: 20, base: 200, growth: 1.42, opensAt: 1350,
       effect: l => l * 0.03, unit: 'golden' },
-    { id: 'morefish', name: 'More Fish', icon: 'sardine', iconWhy: 'sardines swim in schools of thousands', say: 'More sardines, adult fish and squid swim in the Pier and its places.', live: true, max: 15, base: 300, growth: 1.55, opensAfter: 6,
+    { id: 'sneaky', name: 'Sneaky Skin', icon: 'cuttlefish', iconWhy: 'cuttlefish can change the colour of their skin to blend in', say: 'Hunters only notice you when you are closer.', live: true, max: 8, base: 260, growth: 1.45, opensAt: 2000,
+      effect: l => 1 - l * 0.05, unit: 'hunter sight' },
+    { id: 'treasure', name: 'Treasure Finder', icon: 'common-octopus', iconWhy: 'octopuses search rocks and cracks with their arms to find hidden food', say: 'Chests and treasure give more Critter Coins.', live: true, max: 10, base: 320, growth: 1.45, opensAt: 2900,
+      effect: l => 1 + l * 0.1, unit: 'x chest coins' },
+    { id: 'shell', name: 'Tough Shell', icon: 'king-crab', iconWhy: 'king crabs are covered in a hard, spiny shell', say: 'When a hunter catches you, you keep some of the food in your belly.', live: true, max: 8, base: 380, growth: 1.5, opensAt: 4100,
+      effect: l => l * 0.06, unit: 'of your food kept' },
+    { id: 'racer', name: 'Ring Racer', icon: 'flying-fish', iconWhy: 'flying fish glide over the water on their big front fins', say: 'More Critter Coins and growth for every ring in a Ring Race.', live: true, max: 8, base: 450, growth: 1.45, opensAt: 5800,
+      effect: l => 1 + l * 0.15, unit: 'x race rewards' },
+    { id: 'boostkeep', name: 'Boost Keeper', icon: 'great-albatross', iconWhy: 'albatrosses can glide for hours with barely a flap of their wings', say: 'Boosts last longer.', live: true, max: 10, base: 520, growth: 1.45, opensAt: 8100,
+      effect: l => 1 + l * 0.1, unit: 'x boost time' },
+    { id: 'ability', name: 'Special Ability', icon: 'mantis-shrimp', iconWhy: 'the mantis shrimp strikes with one of the fastest punches in the animal world', say: "Your animal's special ability is ready again sooner and lasts longer.", live: true, max: 8, base: 600, growth: 1.5, opensAt: 11200,
+      effect: l => 1 + l * 0.1, unit: 'x ability' },
+    { id: 'autogulp', name: 'Auto Gulp', icon: 'sea-anemone', iconWhy: "an anemone catches food that drifts into its tentacles", say: 'Gulp nearby food all by yourself, now and then.', live: true, max: 10, base: 1500, growth: 1.6, opensAt: 15300,
+      effect: l => l ? { every: Math.max(0.6, +(2.6 - l * 0.2).toFixed(1)), range: 110 + l * 20, count: 1 + Math.ceil(l / 2) } : null, unit: '' },
+    { id: 'morefish', name: 'More Fish', icon: 'sardine', iconWhy: 'sardines swim in schools of thousands', say: 'More sardines, adult fish and squid swim in the Pier and its places.', live: true, max: 15, base: 800, growth: 1.55, opensAt: 20800,
       effect: l => 1 + l * 0.12, unit: 'x fish' },
+    { id: 'autosell', name: 'Auto Sell', icon: 'hermit-crab', iconWhy: "the hermit crab keeps Critter Cove", say: 'When your belly is full, trade from anywhere.', live: true, max: 3, base: 2000, growth: 2, opensAt: 28000,
+      effect: l => [0, 0.8, 0.9, 1][l], unit: 'x when full' },
     { id: 'frenzy', name: 'Fish Frenzy', icon: 'bonito', say: 'Short bursts when food is everywhere.', live: false, max: 5, base: 60, growth: 1.9 },
     { id: 'current', name: 'Current Rider', icon: 'king-salmon', say: 'Ride ocean currents to swim farther, faster.', live: false, max: 5, base: 60, growth: 1.9 },
-    { id: 'growth', name: 'Super Growth', icon: 'cuttlefish', say: 'Grow into new animals sooner.', live: false, max: 5, base: 60, growth: 1.9 },
-    { id: 'treasure', name: 'Treasure Finder', icon: 'common-octopus', say: 'Find hidden treasure in each habitat.', live: false, max: 5, base: 60, growth: 1.9 },
-    { id: 'ability', name: 'Special Ability', icon: 'mantis-shrimp', say: 'Make your animal\'s special ability stronger.', live: false, max: 5, base: 60, growth: 1.9 },
     { id: 'explorer', name: 'Habitat Explorer', icon: 'great-albatross', say: 'Start each new habitat with a head start.', live: false, max: 5, base: 60, growth: 1.9 }
   ];
 
@@ -357,10 +378,19 @@
     // dolphins that surround nearby fish and bring them towards you"): `count` dolphins swim in and circle you at
     // `r` for `time` seconds, and the fish inside the circle are herded to you; then they swim off.
     pod: { count: 3, r: 430, spin: 1.5, time: 4, speed: 1400, size: 0.8, reach: 900 },
+    // The Sardine's Call the School (owner, 2026-12-30: "make the sardines ability to call in the sardines around it
+    // and so your sardine can hid in the other ones and you are invincible for a little bit"): `fish` sardines swim
+    // in from all around and pack into a ball around you, and the Pier's schools within `reach` swim over too. For
+    // `secs` seconds no hunter can catch you (or pinch you), and a hunter after you loses you and gives up; then
+    // the ball breaks up. Ready again after `cooldown` seconds. The Special Ability upgrade shortens the wait and
+    // makes it last longer. r: how far from you the ball swirls.
+    school: { secs: 3, cooldown: 20, fish: 14, reach: 1400, r: [55, 120], spin: 2.2, size: 62 },
     // The hub at the top middle of the Pier, one above the other: Critter Cove, the leaderboard below it and the
-    // daily chest below that (owner, 2026-12-28). Hunters keep
-    // `safe` world pixels away from it, so it is a safe place to rest.
-    hub: { safe: 400 }, // how far hunters keep from the hub: the line from Critter Cove down to the daily chest
+    // daily chest below that (owner, 2026-12-28). It was a safe place until 2026-12-30 (owner: "do not make the
+    // pier the safe zone"): now hunters swim through it and come for you there like anywhere else. All that is
+    // left is `food`: a hunter does not eat the other fish within this many world pixels of it, so there is
+    // always food by Critter Cove.
+    hub: { food: 400 },
     // The daily chest: opens again `hours` after you last opened it, with a timer on it (owner, 2026-12-28:
     // "have 24 hour timer on the chest"). base + perAnimal x animals met, and a free boost (the day's one).
     // No streaks: missing a day loses nothing.
@@ -451,7 +481,7 @@
     mullet: { name: 'Mullet Leap', game: 'Press Jump (or the space bar) to leap clear out of the water.',
       wild: 'Mullet are famous for leaping out of the water. Scientists are not sure why: it may help them clear their gills and get more oxygen, or get away from hunters.',
       source: 'Florida Museum of Natural History, striped mullet' },
-    sardine: { name: 'School Up', game: 'Five sardine friends swim with you and gulp plankton too, and a hunter has a hard time picking you out of a school.',
+    sardine: { name: 'Call the School', game: 'Tap School (or press the space bar) and the sardines around you swim in and pack in close around you. For a few seconds no hunter can catch you, and a hunter after you loses you. Five sardine friends also swim with you and gulp plankton.',
       wild: 'Sardines live in schools. With so many fish flashing at once, a hunter has a hard time picking out just one. When hunters close in, a school can pack into a tight ball called a bait ball.',
       source: 'NOAA Southwest Fisheries Science Center (1979) and Wikipedia, bait ball' },
     bunker: { name: 'Filter Sweep', game: 'The faster you swim, the wider your mouth sweeps up plankton.',

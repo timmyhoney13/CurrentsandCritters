@@ -36,15 +36,15 @@
   };
 
   // ---------- tips: each shows once per save ----------
-  function tip(id, hint, ms) {
+  function tip(id, hint, ms, kind) {
     const t = G.state.tips;
     if (t[id]) return false;
     t[id] = true;
-    if (hint) hud.hint(hint, ms || 7000);
+    if (hint) hud.hint(hint, ms || 7000, kind);
     return true;
   }
   const ABILITY_HINT = {
-    sardine: 'Your school gulps plankton too',
+    sardine: 'Click, tap or press the space bar to call the School: hidden in it, no hunter can catch you for a few seconds',
     bunker: 'Swim fast and straight to filter more plankton',
     roosterfish: 'Catch sardines and adult mullet. Click, tap or press the space bar to Dash',
     'bottlenose-dolphin': 'Catch squid, adult mullet and adult bunker down deep. Click, tap or press the space bar to Whistle'
@@ -75,22 +75,22 @@
     // a bigger animal eating a smaller animal's food: say once that it is worth less now
     else if (ST.worth(G.state, kind) < 1 && !G.state.tips['small-' + G.state.animal]) {
       G.state.tips['small-' + G.state.animal] = true;
-      hud.hint(`${C.FOOD[kind].pier || C.FOOD[kind].name} is a small meal for a ${name(G.state.animal)}: worth ${ST.worth(G.state, kind) === 0.5 ? 'half' : 'a quarter'} as much now`, 5000);
+      hud.hint(`${C.FOOD[kind].pier || C.FOOD[kind].name} is a small meal for a ${name(G.state.animal)}: worth ${ST.worth(G.state, kind) === 0.5 ? 'half' : 'a quarter'} as much now`, 5000, 'info');
     }
     if (G.state.life.food % 5 === 0) checkBadges();
     task('ate:' + kind);
   });
   bus.on('full', () => {
     if (!tip('full', 'Belly full! Follow the arrow to Critter Cove and press Sell', 9000)) {
-      if (!ST.stats.autosell(G.state)) hud.hint(`${name(G.state.animal)} is full! Sell at Critter Cove`, 3500);
+      if (!ST.stats.autosell(G.state)) hud.hint(`${name(G.state.animal)} is full! Sell at Critter Cove`, 3500, 'note');
     }
   });
   bus.on('sold', e => {
     G.fx().flyCoins(e.sx, e.sy, e.coins);
     hud.clearHint();
     if (!tip('sold', 'You got Critter Coins! Press Buy to spend them on upgrades', 8000)) {
-      if (e.auto) hud.hint(`Auto Sell: +${e.coins} coins${e.special ? `. Today's special, ${e.special.toLowerCase()}, paid extra` : ''}`, 2200);
-      else if (e.special) hud.hint(`Today's special, ${e.special.toLowerCase()}, paid extra!`, 2500);
+      if (e.auto) hud.hint(`Auto Sell: +${e.coins} coins${e.special ? `. Today's special, ${e.special.toLowerCase()}, paid extra` : ''}`, 2200, 'info');
+      else if (e.special) hud.hint(`Today's special, ${e.special.toLowerCase()}, paid extra!`, 2500, 'info');
       else if (!(G.state.life.leaps > 0)) tip('jump', 'Press Jump, or swim up fast, to leap out of the water!', 6000);
     }
     task('sold');
@@ -106,13 +106,13 @@
     checkBadges(); G.save();
   };
   G.onBoost = function (b) {
-    hud.toast(b.name + '!', b.say, 'art/animals/' + b.icon + '.webp');
+    hud.toast(b.name + '!', b.say, 'art/animals/' + b.icon + '.webp', 'info');
     task('bought');
     G.save();
   };
   bus.on('bird', id => {
     if (!G.state.seen.includes(id)) G.state.seen.push(id);
-    hud.toast(`A ${name(id)} is flying by!`, 'Watch for its gift', 'art/animals/' + id + '.webp');
+    hud.toast(`A ${name(id)} is flying by!`, 'Watch for its gift', 'art/animals/' + id + '.webp', 'info');
     document.getElementById('bird-face').src = 'art/animals/' + id + '.webp';
   });
   bus.on('gift', e => {
@@ -139,7 +139,7 @@
   // a new zone of the water: the first time, say what lives there
   bus.on('zone', e => {
     const z = C.ZONES[e.idx];
-    if (e.first && e.idx > 0) hud.toast(z.name, z.lives, 'art/animals/' + z.icon + '.webp');
+    if (e.first && e.idx > 0) hud.toast(z.name, z.lives, 'art/animals/' + z.icon + '.webp', 'info');
     task('zone:' + e.idx);
     if (e.idx >= C.ZONES.length - 1) checkBadges();
   });
@@ -150,7 +150,7 @@
     if (e.on && !G.state.tips['boss-' + e.id]) {
       G.state.tips['boss-' + e.id] = true;
       const how = e.style === 'charge' ? 'It feels fast swimming, so creep up slowly. Bump its tail while it eats a fish' : 'Bump its tail from behind while it gulps a fish. Each hit makes it boom and push you back';
-      hud.toast(`Boss: ${name(e.id)}!`, `${how}. When its red ring stops, turn away`, 'art/animals/' + e.id + '.webp');
+      hud.toast(`Boss: ${name(e.id)}!`, `${how}. When its red ring stops, turn away`, 'art/animals/' + e.id + '.webp', 'alert');
     }
   });
   bus.on('boss-open', e => hud.bossBar({ open: e.open }));
@@ -160,10 +160,10 @@
   bus.on('boss-felt', () => hud.bossBar({ felt: true }));
   bus.on('boss-hit', e => {
     hud.bossBar({ id: e.id, hits: e.hits, hp: e.hp, on: e.hits < e.hp, hit: true, boom: e.boom, cd: e.cd });
-    if (e.hits < e.hp) hud.hint(e.hp - e.hits > 1 ? `Hit! ${e.hp - e.hits} more hits` : 'Hit! One more hit!', 1800);
+    if (e.hits < e.hp) hud.hint(e.hp - e.hits > 1 ? `Hit! ${e.hp - e.hits} more hits` : 'Hit! One more hit!', 1800, 'note');
     checkBadges();
   });
-  bus.on('boss-next', e => { if (e.id) hud.toast(`Here comes the ${name(e.id)}!`, 'The next boss swims into the Boss Arena', 'art/animals/' + e.id + '.webp'); });
+  bus.on('boss-next', e => { if (e.id) hud.toast(`Here comes the ${name(e.id)}!`, 'The next boss swims into the Boss Arena', 'art/animals/' + e.id + '.webp', 'alert'); });
   bus.on('place-closed', e => {
     const P = C.PLACES.find(p => p.id === e.id);
     hud.hint(`Only the ${name(e.from)} and bigger can go into the ${P ? P.name : 'place'}`, 3500);
@@ -184,7 +184,7 @@
     hud.place(e.on ? e.id : null);
     if (!e.on) return;
     const P = C.PLACES.find(p => p.id === e.id);
-    if (e.first) hud.toast(P.name, P.lives, 'art/world/' + P.art + '.webp');
+    if (e.first) hud.toast(P.name, P.lives, 'art/world/' + P.art + '.webp', 'info');
     task('place:' + e.id);
     checkBadges(); G.save();
   });
@@ -208,8 +208,8 @@
   const PINCH = { 'king-crab': 'A king crab pinched you', lobster: 'A lobster pinched you', 'sea-urchin': "A sea urchin's spines pricked you" };
   bus.on('pinched', e => {
     const what = PINCH[e.by] || `The ${name(e.by)} pinched you`, lost = e.lost ? ' and you dropped some food' : '';
-    if (!G.state.tips.pinched) { G.state.tips.pinched = true; hud.toast('Ouch!', `${what}${lost}. Animals on the bottom pinch whatever swims into them, so keep clear of them.`, 'art/animals/' + e.by + '.webp'); }
-    else hud.hint(`Ouch! ${what}${lost}`, 2200);
+    if (!G.state.tips.pinched) { G.state.tips.pinched = true; hud.toast('Ouch!', `${what}${lost}. Animals on the bottom pinch whatever swims into them, so keep clear of them.`, 'art/animals/' + e.by + '.webp', 'teach'); }
+    else hud.hint(`Ouch! ${what}${lost}`, 2200, 'info');
     G.save();
   });
   bus.on('hidden', e => {
@@ -224,7 +224,8 @@
   bus.on('seen', id => {
     if (!seenBatch.length) setTimeout(() => {
       const ids = seenBatch; seenBatch = [];
-      hud.toast('New in your journal', ids.map(name).join(', ').replace(/, ([^,]*)$/, ' and $1'), 'art/animals/' + ids[0] + '.webp');
+      hud.toast('New in your journal', ids.map(name).join(', ').replace(/, ([^,]*)$/, ' and $1'), 'art/animals/' + ids[0] + '.webp', 'info');
+      hud.journalDot(true);
       G.save();
     }, 700);
     seenBatch.push(id);
@@ -233,27 +234,28 @@
   // the goliath grouper does not chase: it shakes, then charges in a straight line (style 'ambush')
   bus.on('hunted', (id, style) => {
     const small = C.ECONOMY.shelter.who.includes(G.state.animal);
-    if (style === 'ambush') tip('hunted-' + id, `Watch out! A ${name(id)} is about to charge. When it shakes, swim to the side!`, 6500);
-    else tip('hunted-' + id, `Watch out! A ${name(id)} is hunting you. When it shakes, turn away${small ? ', or hide in a sardine school or by the pier post' : ''}! It gives up after a few seconds.`, 6500);
+    if (style === 'ambush') tip('hunted-' + id, `Watch out! A ${name(id)} is about to charge. When it shakes, swim to the side!`, 6500, 'alert');
+    else if (G.state.animal === 'sardine') tip('hunted-' + id, `Watch out! A ${name(id)} is hunting you. Press School to hide in a ball of sardines, or turn away when it shakes! It gives up after a few seconds.`, 6500, 'alert');
+    else tip('hunted-' + id, `Watch out! A ${name(id)} is hunting you. When it shakes, turn away${small ? ', or hide in a sardine school or by the pier post' : ''}! It gives up after a few seconds.`, 6500, 'alert');
   });
   // a hunter eats one of the other fish: the first time you see it happen, say so
   const MEAL = { smallfish: 'a sardine', squid: 'a bobtail squid', bigmullet: 'an adult mullet', bigbunker: 'an adult bunker' };
   bus.on('fed', e => {
     if (!e.seen || !MEAL[e.kind] || G.pier().mode !== 'play') return;
     const who = e.animal || e.by;
-    if (!G.state.tips.fed) { G.state.tips.fed = true; hud.toast(`The ${name(who)} ate ${MEAL[e.kind]}`, 'Big fish eat smaller fish. Stay away from the mouths of the big ones!', 'art/animals/' + who + '.webp'); }
+    if (!G.state.tips.fed) { G.state.tips.fed = true; hud.toast(`The ${name(who)} ate ${MEAL[e.kind]}`, 'Big fish eat smaller fish. Stay away from the mouths of the big ones!', 'art/animals/' + who + '.webp', 'teach'); }
   });
   // pushing against your depth limit: say which animal can go deeper
   bus.on('too-deep', () => {
     const s = G.state, mine = ST.depthLimit(s, null, true), next = C.ECONOMY.pierOrder.find(id => ST.depthLimit(s, id) > mine);
     if (!next) return;
     const text = s.have.includes(next) ? `Swim as the ${name(next)} to go deeper` : `Grow bigger to swim deeper. The ${name(next)} can!`;
-    if (!s.tips.deep) { s.tips.deep = true; hud.toast(`Too deep for a ${name(s.animal)}`, text, 'art/animals/' + next + '.webp'); }
-    else hud.hint(text, 3000);
+    if (!s.tips.deep) { s.tips.deep = true; hud.toast(`Too deep for a ${name(s.animal)}`, text, 'art/animals/' + next + '.webp', 'teach'); }
+    else hud.hint(text, 3000, 'note');
   });
   bus.on('caught', e => {
     const boss = e.boss != null ? e.boss : (C.BIGFISH[e.by] || {}).role === 'boss';
-    hud.hint(`Chomp! The ${name(e.animal || e.by)} caught you. Back to Critter Cove, and your coins are safe. ${boss ? 'When its red ring stops, turn away!' : 'When it shakes, turn away!'}`, 4500);
+    hud.hint(`Chomp! The ${name(e.animal || e.by)} caught you. Back to Critter Cove, and your coins are safe. ${boss ? 'When its red ring stops, turn away!' : 'When it shakes, turn away!'}`, 4500, 'alert');
     hud.bossBar({ on: false });
     G.save();
   });
@@ -268,8 +270,8 @@
     if (H) {
       const first = !G.state.tips['hid-' + e.how];
       G.state.tips['hid-' + e.how] = true;
-      if (first || e.coins) hud.toast(H[0], first ? H[1] + (coins ? '. ' + coins : '') : coins, 'art/animals/' + (H[2] || e.animal || e.by) + '.webp');
-      else hud.hint(H[0], 1800);
+      if (first || e.coins) hud.toast(H[0], first ? H[1] + (coins ? '. ' + coins : '') : coins, 'art/animals/' + (H[2] || e.animal || e.by) + '.webp', first ? 'teach' : 'note');
+      else hud.hint(H[0], 1800, 'note');
     } else hud.toast('You got away!', coins ? coins + ' for a brave escape' : `The ${name(e.animal || e.by)} gave up`, 'art/animals/' + (e.animal || e.by) + '.webp');
     task('escaped:' + e.how);
     checkBadges(); G.save();
@@ -321,9 +323,9 @@
   // the fish has splashed in: now it is yours to steer
   bus.on('entered', () => {
     const s = G.state, nick = s.board.on && s.board.nick;
-    if (s.life.food === 0) hud.hint('Touch or click where you want to swim, and gulp the glowing food', 8000);
-    else if (ST.dailyReady(s, G.now())) hud.hint(`Welcome back${nick ? ', ' + nick : ''}! The daily chest below Critter Cove is ready`, 4000);
-    else hud.hint(`Welcome back${nick ? ', ' + nick : ''}! Keep gulping`, 3000);
+    if (s.life.food === 0) hud.hint(G.touch ? 'Move the round stick in the corner to swim, and gulp the glowing food' : 'Touch or click where you want to swim, and gulp the glowing food', 8000);
+    else if (ST.dailyReady(s, G.now())) hud.hint(`Welcome back${nick ? ', ' + nick : ''}! The daily chest below Critter Cove is ready`, 4000, 'note');
+    else hud.hint(`Welcome back${nick ? ', ' + nick : ''}! Keep gulping`, 3000, 'note');
   });
 
   // ---------- saving ----------

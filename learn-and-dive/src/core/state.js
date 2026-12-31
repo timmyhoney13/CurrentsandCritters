@@ -115,7 +115,10 @@
     capacity, speed: s => eff(s, 'speed') * (boostOn(s, 'speed') ? 1.4 : 1), mouth: s => eff(s, 'mouth'), coinMul: s => eff(s, 'golden'),
     bloom: s => eff(s, 'bloom'), magnet: s => eff(s, 'magnet'), power: s => eff(s, 'power'),
     autogulp: s => eff(s, 'autogulp'), autosell: s => eff(s, 'autosell'), bird: s => eff(s, 'birdbuddy'),
-    betterFish: s => eff(s, 'betterfish'), moreFish: s => eff(s, 'morefish')
+    betterFish: s => eff(s, 'betterfish'), moreFish: s => eff(s, 'morefish'),
+    // the upgrades added on 2026-12-30 (owner: "way more upgrades")
+    growth: s => eff(s, 'growth'), sneaky: s => eff(s, 'sneaky'), treasure: s => eff(s, 'treasure'), shell: s => eff(s, 'shell'),
+    racer: s => eff(s, 'racer'), boostKeep: s => eff(s, 'boostkeep'), ability: s => eff(s, 'ability')
   };
 
   const animal = (s, id) => ROSTER().find(a => a.id === (id || s.animal));
@@ -160,7 +163,7 @@
     s.used += f.cap;
     s.exp.food++; s.life.food++;
     s.life.byFood[foodId] = (s.life.byFood[foodId] || 0) + 1;
-    const g = (f.grow || f.cap) * w * (golden ? E.golden.grow : 1) * foodMul(s);
+    const g = (f.grow || f.cap) * w * (golden ? E.golden.grow : 1) * foodMul(s) * stats.growth(s); // Super Growth
     s.life.grow = (s.life.grow || 0) + g; s.grow = (s.grow || 0) + g;
     return g;
   }
@@ -191,22 +194,31 @@
     return { coins, tokens };
   }
   // A hunter caught you: the food in your belly is gone. Coins, upgrades and animals are never taken.
+  // Caught by a hunter: the belly empties (never coins). With Tough Shell you keep its share of the food, the
+  // rest is lost (dropped the way a pinch drops it). Returns the pieces lost.
   function caught(s) {
-    const tokens = Object.values(s.belly).reduce((a, b) => a + b, 0);
-    s.belly = {}; s.bellyW = {}; s.used = 0; s.life.caught = (s.life.caught || 0) + 1;
+    const tokens = Object.values(s.belly).reduce((a, b) => a + b, 0), keep = stats.shell(s);
+    s.life.caught = (s.life.caught || 0) + 1;
+    if (keep > 0 && tokens > 0) return dropFood(s, Math.round(tokens * (1 - keep)));
+    s.belly = {}; s.bellyW = {}; s.used = 0;
     return tokens;
+  }
+  // drop n pieces of food from the belly, from what you hold most of. Returns the pieces dropped.
+  function dropFood(s, n) {
+    let drop = Math.max(0, Math.min(n, Object.values(s.belly).reduce((a, b) => a + b, 0)));
+    const lost = drop;
+    for (; drop > 0; drop--) {
+      const k = Object.keys(s.belly).reduce((a, b) => s.belly[a] >= s.belly[b] ? a : b), m = s.belly[k], w = s.bellyW[k] || m;
+      s.belly[k] = m - 1; s.bellyW[k] = Math.max(0, w - w / m); s.used = Math.max(0, s.used - C.FOOD[k].cap);
+      if (!s.belly[k]) { delete s.belly[k]; delete s.bellyW[k]; }
+    }
+    return lost;
   }
   // A crawler pinched you (C.CRAWLERS): you drop `share` of the food in your belly, at least one piece if you had
   // any, taken from what you hold most of. Coins, upgrades and animals are never taken. Returns the pieces dropped.
   function pinched(s, share) {
-    let drop = Object.values(s.belly).reduce((a, b) => a + b, 0);
-    drop = drop ? Math.max(1, Math.round(drop * share)) : 0;
-    const lost = drop;
-    for (; drop > 0; drop--) {
-      const k = Object.keys(s.belly).reduce((a, b) => s.belly[a] >= s.belly[b] ? a : b), n = s.belly[k], w = s.bellyW[k] || n;
-      s.belly[k] = n - 1; s.bellyW[k] = Math.max(0, w - w / n); s.used = Math.max(0, s.used - C.FOOD[k].cap);
-      if (!s.belly[k]) { delete s.belly[k]; delete s.bellyW[k]; }
-    }
+    const all = Object.values(s.belly).reduce((a, b) => a + b, 0);
+    const lost = dropFood(s, all ? Math.max(1, Math.round(all * share)) : 0);
     s.life.pinched = (s.life.pinched || 0) + 1;
     return lost;
   }
@@ -233,7 +245,7 @@
   // milliseconds until the chest opens again (0 = ready). now = the time in ms (the game passes its own clock).
   function dailyLeft(s, now) { return Math.max(0, (s.daily.at || 0) + E.daily.hours * HOUR - (now == null ? Date.now() : now)); }
   function dailyReady(s, now) { return dailyLeft(s, now) <= 0; }
-  function dailyCoins(s) { return E.daily.base + E.daily.perAnimal * Math.max(0, s.found.filter(id => E.pierOrder.includes(id)).length - 1); }
+  function dailyCoins(s) { return Math.round((E.daily.base + E.daily.perAnimal * Math.max(0, s.found.filter(id => E.pierOrder.includes(id)).length - 1)) * stats.treasure(s)); }
   // open the chest: coins, and the day's boost starts at once; it opens again 24 hours from now. Nothing is lost
   // by missing a day. day = the calendar day (which boost it holds).
   function openDaily(s, now, day) {
@@ -241,7 +253,7 @@
     const coins = dailyCoins(s), boost = dailyBoost(day || today(new Date(now)));
     s.daily.at = now == null ? Date.now() : now;
     addCoins(s, coins);
-    s.boostT[boost.id] = Math.min(600, (s.boostT[boost.id] || 0) + E.daily.boostSecs);
+    s.boostT[boost.id] = Math.min(600, (s.boostT[boost.id] || 0) + Math.round(E.daily.boostSecs * stats.boostKeep(s)));
     s.life.chests = (s.life.chests || 0) + 1;
     return { coins, boost };
   }
@@ -251,11 +263,13 @@
   function boostOn(s, id) { return !!(s.boostT && s.boostT[id] > 0); }
   function tier(s) { const i = Math.max(0, E.pierOrder.indexOf(s.animal)); return E.boostTier[i] || 1; }
   function boostCost(s, id) { return BOOST[id].price * tier(s); }
+  // how long a boost lasts: its seconds, longer with Boost Keeper
+  function boostSecs(s, id) { return Math.round(BOOST[id].secs * stats.boostKeep(s)); }
   function buyBoost(s, id) {
     const b = BOOST[id], c = b && boostCost(s, id);
     if (!b || s.coins < c) return false;
     s.coins -= c;
-    s.boostT[id] = Math.min(600, (s.boostT[id] || 0) + b.secs); // buying again while it runs adds more time
+    s.boostT[id] = Math.min(600, (s.boostT[id] || 0) + boostSecs(s, id)); // buying again while it runs adds more time
     s.life.boosts = (s.life.boosts || 0) + 1;
     return true;
   }
@@ -273,7 +287,7 @@
   function bossBeaten(s, id) {
     const n = (s.life.bosses[id] || 0) + 1, k = n > 1 ? E.boss.rematchPay : 1;
     s.life.bosses[id] = n;
-    return { coins: Math.round(C.BIGFISH[id].reward * k), grow: nextDiscovery(s) ? Math.round((C.BIGFISH[id].growth || 0) * k) : 0 };
+    return { coins: Math.round(C.BIGFISH[id].reward * k * stats.treasure(s)), grow: nextDiscovery(s) ? Math.round((C.BIGFISH[id].growth || 0) * k) : 0 };
   }
 
   // ---------- places, the Ring Race and hidden chests ----------
@@ -291,7 +305,7 @@
   function visitPlace(s, placeId) { const L = s.life; L.places = L.places || []; const first = !L.places.includes(placeId); if (first) L.places.push(placeId); return first; }
   // what a Ring Race pays: rings = how many you swam through, of `of`
   function raceReward(s, rings, of) {
-    const R = E.race, done = rings >= of, k = done ? 1 + R.finish : 1;
+    const R = E.race, done = rings >= of, k = (done ? 1 + R.finish : 1) * stats.racer(s); // Ring Racer
     const coins = Math.round((R.perRing.coins[s.animal] || 2) * rings * k);
     const grow = nextDiscovery(s) ? Math.round((R.perRing.grow[s.animal] || 0) * rings * k) : 0;
     addCoins(s, coins); addGrowth(s, grow);
@@ -303,14 +317,14 @@
   function deepChestLeft(s) { return Math.max(0, (s.deepChestAt || 0) - (s.life.played || 0)); }
   function openDeepChest(s) {
     if (deepChestLeft(s) > 0) return null;
-    const D = E.deepChest, coins = D.coins[s.animal] || D.coins.roosterfish, grow = nextDiscovery(s) ? (D.grow[s.animal] || 0) : 0;
+    const D = E.deepChest, coins = Math.round((D.coins[s.animal] || D.coins.roosterfish) * stats.treasure(s)), grow = nextDiscovery(s) ? (D.grow[s.animal] || 0) : 0;
     addCoins(s, coins); addGrowth(s, grow);
     s.deepChestAt = (s.life.played || 0) + D.again;
     s.life.deepChests = (s.life.deepChests || 0) + 1;
     return { coins, grow };
   }
   function hiddenReward(s) {
-    const H = E.hidden, coins = H.coins[s.animal] || 15, grow = nextDiscovery(s) ? (H.grow[s.animal] || 0) : 0;
+    const H = E.hidden, coins = Math.round((H.coins[s.animal] || 15) * stats.treasure(s)), grow = nextDiscovery(s) ? (H.grow[s.animal] || 0) : 0;
     addCoins(s, coins); addGrowth(s, grow);
     s.life.hidden = (s.life.hidden || 0) + 1;
     return { coins, grow };
@@ -378,7 +392,13 @@
   }
 
   function cost(s, id) { const u = UP[id], l = lvl(s, id); return l >= u.max ? null : Math.round(u.base * Math.pow(u.growth, l)); }
-  function shop(s) { return C.UPGRADES.filter(u => u.live && s.life.sales >= u.opensAfter); }
+  // the upgrades the Market sells: those open by now (C.UPGRADES opensAt: Critter Coins earned in all)
+  function shop(s) { return C.UPGRADES.filter(u => u.live && (s.life.coins || 0) >= u.opensAt); }
+  // the next upgrade to open: { id, coins: Critter Coins still to earn before it opens, after: how many open after it }
+  function nextUpgrade(s) {
+    const have = s.life.coins || 0, soon = C.UPGRADES.filter(u => u.live && have < u.opensAt).sort((a, b) => a.opensAt - b.opensAt);
+    return soon.length ? { id: soon[0].id, coins: soon[0].opensAt - have, after: soon.length - 1 } : null;
+  }
   function buy(s, id) {
     const c = cost(s, id);
     if (c == null || s.coins < c || !UP[id].live) return false;
@@ -470,7 +490,7 @@
     } catch (e) { return false; }
   }
 
-  const api = { fresh, repair, stats, animal, menu, worth, canEat, eat, addGrowth, fits, full, sell, caught, escaped, depthLimit, zoneAt, addCoins, bellyValue, saleValue, cost, shop, buy, lvl, nextDiscovery, discover, switchTo, checkAchievements, load, save, SAVE_KEY, BAK_KEY,
+  const api = { fresh, repair, stats, animal, menu, worth, canEat, eat, addGrowth, fits, full, sell, caught, escaped, depthLimit, zoneAt, addCoins, bellyValue, saleValue, cost, shop, nextUpgrade, buy, lvl, boostSecs, dropFood, nextDiscovery, discover, switchTo, checkAchievements, load, save, SAVE_KEY, BAK_KEY,
     today, special, dailyBoost, dailyLeft, dailyReady, dailyCoins, openDaily, boostOn, boostCost, buyBoost, tickBoosts, bossFor, nextBoss, bossRank, bossBeaten, fillTasks, taskEvent, taskText, deepestZone,
     placeOpen, placeRefusal, deepLife, visitPlace, raceReward, hiddenReward, deepChestLeft, openDeepChest, pinched, cycleAnimals, topAnimal, foodMul, cycleCoins, needFor, cycleState, startCycle, VERSION };
   root.GULP_STATE = api;

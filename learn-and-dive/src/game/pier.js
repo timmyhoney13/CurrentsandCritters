@@ -67,6 +67,8 @@
   // its top (shares of the painting, measured from it), repeats down above the painting, every other copy upside
   // down so they meet without a seam; the painting's own top fades in over the last one (textures.js).
   const ABYSS = { x0: 0.22, x1: 0.78, y0: 0.02, y1: 0.4 };
+  // each place's badge, for its mark on the mini map
+  const MAP_BADGE = { reef: 'badge-coral-reef', kelp: 'badge-kelp', arena: 'badge-artificial-reef', deep: 'badge-deep' };
   const PLACES = [];
   {
     let px = W + 1600;
@@ -148,7 +150,7 @@
       this.bossMark = this.add.graphics().setDepth(29);
       this.bird = null; this.gift = null;
       this.birdT = E.birdFirstAfter; this.birdCount = 0;
-      this.autoGulpT = 0; this.autoSellT = 0; this.ability = { cd: 0, dash: 0 };
+      this.autoGulpT = 0; this.autoSellT = 0; this.ability = { cd: 0, dash: 0, ball: 0 }; this.ball = [];
       this.youGlow.setDepth(29);
       this.fullNoticed = false;
 
@@ -270,11 +272,11 @@
       const c = this.cove, d = this.G.dpr || 1, sp = this.worldToScreen(c.x, c.cy), r = (E.sellRadius + 24) * this.cameras.main.zoom / d;
       return { x: sp.x / d, cy: sp.y / d, rx: sp.x / d + r, by: sp.y / d + r };
     }
-    // the hub is a safe place: hunters keep E.hub.safe away from the line that runs down the middle, from
-    // Critter Cove, past the leaderboard, to the daily chest. They leave it sideways.
+    // the hub, the line down the middle from Critter Cove, past the leaderboard, to the daily chest. It is no longer
+    // a safe place (owner, 2026-12-30: "do not make the pier the safe zone"): hunters swim through it and come for
+    // you there like anywhere else. Only their feeding keeps off it (E.hub.food), so food is always left there.
     hubDist(x, y) { return Math.hypot(x - MID, y - clamp(y, HUB.y0, HUB.y1)); }
-    nearHub(x, y, pad) { return this.hubDist(x, y) < E.hub.safe + (pad || 0); }
-    awayFromHub(x) { return x < MID ? MID - E.hub.safe - 300 : MID + E.hub.safe + 300; }
+    nearHub(x, y, pad) { return this.hubDist(x, y) < E.hub.food + (pad || 0); }
     today() { return this.G.today ? this.G.today() : ST.today(); }
     now() { return this.G.now ? this.G.now() : Date.now(); }
 
@@ -490,6 +492,7 @@
     moveTo(x, y, dir) {
       const p = this.player;
       this.clearPod(); this.herding = 0; // a pod does not follow you through a passage
+      this.clearBall(); this.ability.ball = 0; // nor does a school ball
       p.x = x; p.y = y; p.vx = dir * 140; p.vy = 0; p.dir = dir; p.flip = dir; this.rising = 0;
       p.rope.setPosition(x, y); this.youGlow.setPosition(x, y);
       for (const b of this.buddies) { b.x = x - dir * 60; b.y = y; }
@@ -836,7 +839,7 @@
         // sardine schools swerve away from a barracuda or tarpon too
         const h = sc.area ? null : this.nearestHunter(sc.x, sc.y, 340);
         if (h && !this.herding && sc.fleeT <= 0) { this.pickSchoolTarget(sc, h.o.x, h.o.y); sc.spd = 160; sc.fleeT = 1; }
-        const herd = this.herding && dP < 1400;
+        const herd = (this.herding && dP < 1400) || (this.ability.ball > 0 && dP < E.school.reach && (sc.area || null) === (this.area || null));
         if (herd) { sc.tx = p.x; sc.ty = p.y; sc.spd = 120; }
         const dx = sc.tx - sc.x, dy = sc.ty - sc.y, d = Math.hypot(dx, dy);
         if (d < 40 && !herd) { this.pickSchoolTarget(sc); sc.spd = 70; }
@@ -927,6 +930,7 @@
       for (const k of Object.keys(FOOD)) this.edible[k] = ST.canEat(this.s, k, id);
       this.setBuddies(id === 'sardine' ? 5 : 0);
       if (this.pod) this.clearPod();
+      if (this.ball) { this.clearBall(); this.ability.ball = 0; }
       if (old) old.rope.destroy();
       this.G.bus.emit('animal', id);
       return p;
@@ -964,6 +968,11 @@
       if (this.mode !== 'play') { /* drift (the title, the leap in, and short scenes) */ }
       else if (this.rising > 0 && !p.airborne && !pl) { dx = p.dir * 0.25; dy = -1; want = max * 1.4; } // Jump: race up and out
       else if (kx || ky) { const l = Math.hypot(kx, ky); dx = kx / l; dy = ky / l; want = max; }
+      else if (this.G.stick) {
+        // the joystick on a touch screen: push it further for more speed; held in the middle, you stop
+        const st = this.G.stick, l = Math.hypot(st.x, st.y);
+        if (l > 0.15) { dx = st.x / l; dy = st.y / l; want = max * clamp((l - 0.15) / 0.7, 0.25, 1); }
+      }
       else if (this.aim) {
         const wp = cam.getWorldPoint(this.aim.sx, this.aim.sy);
         const ax = wp.x - p.x, ay = wp.y - p.y, d = Math.hypot(ax, ay);
@@ -1017,7 +1026,7 @@
       this.youGlow.setPosition(p.x, p.rope.y).setScale(p.mv.size * p.grow * (2.1 + Math.sin(this.t * 2.2) * 0.12) / 64);
       // after a hunter catches you, a bubble keeps you safe for a few seconds
       // hiding from a hunter in a school or by the post glows the same way: you are safe here
-      const safeGlow = this.shield > 0 || ST.boostOn(this.s, 'shield') || (this.hiding && this.bigs.some(b => b.state === 'chase'));
+      const safeGlow = this.shield > 0 || ST.boostOn(this.s, 'shield') || this.ability.ball > 0 || (this.hiding && this.bigs.some(b => b.state === 'chase'));
       if (safeGlow) this.youGlow.setTint(0x8fe8ff).setAlpha(0.7 + Math.sin(this.t * 9) * 0.25);
       else this.youGlow.clearTint().setAlpha(0.55);
       // swimming: the tail sweeps more, and faster, the faster you go
@@ -1137,7 +1146,7 @@
       return null;
     }
     updateShelter(dt) {
-      const p = this.player, now = this.mode === 'play' && !p.airborne ? this.shelterAt(p.x, p.y) : null;
+      const p = this.player, now = this.mode === 'play' && !p.airborne ? (this.ability.ball > 0 ? 'school' : this.shelterAt(p.x, p.y)) : null;
       if (now) { this.hiding = now; this.hideHold = E.shelter.hold; } // a moment's grace when the school swirls
       else { this.hideHold = Math.max(0, this.hideHold - dt); if (this.hideHold <= 0) this.hiding = null; }
     }
@@ -1261,16 +1270,48 @@
       return { x: (x - cam.worldView.x) * cam.zoom, y: (y - cam.worldView.y) * cam.zoom };
     }
 
-    // ---------------- abilities ----------------
-    abilityInfo() {
-      const id = this.player.id;
-      if (id === 'roosterfish') return { name: 'Dash', cooldown: 3 };
-      if (id === 'bottlenose-dolphin') return { name: 'Whistle', cooldown: 6 };
-      return null;
+    // ---------------- the mini map (hud.js drawMini) ----------------
+    // What the mini map in the corner shows: the stretch of world you are in (the Pier's water, or the whole place),
+    // how its painting covers it (shares of each picture file, placed in world pixels, the same way create() lays
+    // them out), you, and the marks on it: Critter Cove and the ways to the places (faded while your animal cannot
+    // go in), or in a place the way back to the Pier.
+    mapInfo() {
+      const p = this.player, pl = this.area; if (!p) return null;
+      const a = ST.animal(this.s, p.id), art = a && a.faces === 'left' ? -1 : 1;
+      let rect, paint, marks;
+      if (pl) {
+        rect = { x0: pl.x0, y0: pl.y0, w: pl.w, h: pl.h };
+        const src = 'art/world/' + pl.def.art + '.webp';
+        paint = pl.extra
+          ? [{ src, sx: ABYSS.x0, sy: ABYSS.y0, sw: ABYSS.x1 - ABYSS.x0, sh: ABYSS.y1 - ABYSS.y0, x: pl.x0, y: pl.y0, w: pl.w, h: pl.extra + 2 },
+            { src, sx: 0, sy: 0, sw: 1, sh: 1, x: pl.x0, y: pl.y0 + pl.extra, w: pl.w, h: pl.ph }]
+          : [{ src, sx: 0, sy: 0, sw: 1, sh: 1, x: pl.x0, y: pl.y0, w: pl.w, h: pl.h }];
+        marks = [{ img: 'art/world/badge-pier.webp', x: pl.exit.x, y: pl.exit.y, size: 22, what: 'back' }];
+      } else {
+        rect = { x0: 0, y0: CEIL - 80, w: W, h: FLOOR + 80 - (CEIL - 80) };
+        const src = 'art/world/pier.webp', cut = CUT / IMG_H;
+        paint = [{ src, sx: 0, sy: 0, sw: 1, sh: cut, x: 0, y: 0, w: W, h: TOP_H }, { src, sx: 0, sy: cut, sw: 1, sh: 1 - cut, x: 0, y: TOP_H, w: W, h: H - TOP_H }];
+        marks = [{ img: 'art/animals/hermit-crab.webp', x: COVE.x, y: COVE.y, size: 20, what: 'cove' }];
+        for (const q of PLACES) {
+          const x = q.cave ? q.gate.x + 120 : q.gate.x < MID ? q.gate.x + 230 : q.gate.x - 230; // a little in from the edge
+          marks.push({ img: 'art/world/' + MAP_BADGE[q.id] + '.webp', x, y: q.gate.y, size: 22, open: ST.placeOpen(this.s, q.id, null, true), what: q.id });
+        }
+      }
+      const you = { x: clamp(p.x, rect.x0, rect.x0 + rect.w), y: clamp(p.y, rect.y0, rect.y0 + rect.h), img: 'art/animals/' + p.id + '.webp', flip: (Math.sign(p.flip) || 1) !== art };
+      return { key: pl ? pl.id : 'pier', rect, paint, marks, you };
     }
-    // a click or a quick tap: only an animal with a special ability uses it. For the three small animals a tap
-    // stays a "swim here" (a jump on every tap would fling a young child's fish out of the water); they jump
-    // with the Jump button or the space bar.
+
+    // ---------------- abilities ----------------
+    // The Special Ability upgrade (ST.stats.ability, x1 to x1.8) divides the wait by its power and makes the
+    // ability last longer by half as much again.
+    abilityInfo() {
+      const id = this.player.id, k = ST.stats.ability(this.s);
+      const base = { sardine: ['School', E.school.cooldown], roosterfish: ['Dash', 3], 'bottlenose-dolphin': ['Whistle', 6] }[id];
+      return base ? { name: base[0], cooldown: +(base[1] / k).toFixed(2), last: 1 + (k - 1) / 2 } : null;
+    }
+    // a click or a quick tap: only an animal with a special ability uses it (the Sardine, the Roosterfish and the
+    // Dolphin). For the Mullet and the Bunker a tap stays a "swim here" (a jump on every tap would fling a young
+    // child's fish out of the water); they jump with the Jump button or the space bar.
     clickAbility() { if (this.mode === 'play' && this.abilityInfo()) this.useAbility(); }
     useAbility() {
       if (this.mode !== 'play') return;
@@ -1279,17 +1320,58 @@
       if (this.ability.cd > 0) return;
       this.ability.cd = info.cooldown;
       const p = this.player;
-      if (p.id === 'roosterfish') {
-        this.ability.dash = 0.55; A.sfx.whoosh();
+      if (p.id === 'sardine') {
+        this.ability.ball = E.school.secs * info.last; A.sfx.whoosh();
+        this.callSchool();
+      } else if (p.id === 'roosterfish') {
+        this.ability.dash = 0.55 * info.last; A.sfx.whoosh();
         this.trail.explode(10, p.x, p.y);
         if (!this.s.settings.calm) this.cameras.main.shake(120, 0.002);
       } else if (p.id === 'bottlenose-dolphin') {
         A.sfx.whistle();
         this.whistle = { r: 0, life: 1.1 };
-        this.herding = E.pod.time;
+        this.herding = E.pod.time * info.last;
         this.callPod();
       }
       this.G.bus.emit('ability', info.name);
+    }
+    // The Sardine calls the school (E.school): sardines swim in from all around (from just off the screen) and
+    // pack into a ball around you. While the ball lasts you are hidden in it (updateShelter), so no hunter can
+    // catch you and one after you gives up (safeNow); the Pier's own schools nearby swim over too (updateSchools).
+    // Then the ball breaks up and its fish swim off and fade. They are the Sardine painting, and nobody's food.
+    callSchool() {
+      const p = this.player, S = E.school, v = this.cameras.main.worldView, pl = this.area;
+      this.clearBall();
+      const lim = pl ? pl.lim : PIER_LIM, from = Math.max(v.width, v.height) * 0.55;
+      for (let i = 0; i < S.fish; i++) {
+        const a = (i / S.fish) * Math.PI * 2 + rnd(-0.2, 0.2), d = from + rnd(0, 220);
+        const f = this.makeSwimmer('a-sardine', S.size * rnd(0.85, 1.1), 'right', 14, 6);
+        f.x = clamp(p.x + Math.cos(a) * d, lim.x0, lim.x1); f.y = clamp(p.y + Math.sin(a) * d * 0.7, lim.y0, lim.y1);
+        f.alpha = 0; f.setDepth(31); // in front of you: you are inside the ball
+        this.tweens.add({ targets: f, alpha: 1, duration: 300 });
+        this.ball.push({ o: f, ang: a, r: rnd(S.r[0], S.r[1]), vx: 0, vy: 0, ph: rnd(0, 6.28), gone: false });
+      }
+    }
+    clearBall() { for (const b of this.ball || []) b.o.destroy(); this.ball = []; }
+    updateBall(dt) {
+      if (!this.ball || !this.ball.length) return;
+      const p = this.player, S = E.school, on = this.ability.ball > 0;
+      for (const b of this.ball) {
+        let tx, ty;
+        if (on) {
+          b.ang += dt * S.spin * (b.r < 85 ? 1.3 : 1);
+          tx = p.x + Math.cos(b.ang) * b.r + Math.sin(this.t * 3 + b.ph) * 10; ty = p.y + Math.sin(b.ang) * b.r * 0.7;
+        } else {
+          // the ball breaks up: each fish swims straight out from you and fades
+          tx = b.o.x + Math.cos(b.ang) * 900; ty = b.o.y + Math.sin(b.ang) * 500;
+          if (!b.gone) { b.gone = true; this.tweens.add({ targets: b.o, alpha: 0, delay: 250, duration: 700 }); }
+        }
+        const dx = tx - b.o.x, dy = ty - b.o.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(d * 6, on ? 1500 : 420);
+        b.vx = lerp(b.vx, dx / d * sp, Math.min(1, dt * 7)); b.vy = lerp(b.vy, dy / d * sp, Math.min(1, dt * 7));
+        b.o.x += b.vx * dt; b.o.y += b.vy * dt;
+        this.swim(b.o, dt, b.vx, b.vy, 600, 0.9);
+      }
+      if (!on && this.ball.every(b => b.o.alpha <= 0.01)) this.clearBall();
     }
     // The pod: dolphins swim in from both sides, circle you, and the fish inside the circle are herded to you
     // (updateBigFish, updateSchools and updateSquid pull them in while this.herding lasts); then they swim off.
@@ -1327,7 +1409,9 @@
     }
     updateAbility(dt) {
       this.ability.cd = Math.max(0, this.ability.cd - dt);
+      this.ability.ball = Math.max(0, (this.ability.ball || 0) - dt);
       this.updatePod(dt);
+      this.updateBall(dt);
       this.ability.dash = Math.max(0, this.ability.dash - dt);
       if (this.herding) { this.herding -= dt; if (this.herding <= 0) this.herding = 0; }
       this.rising = Math.max(0, this.rising - dt);
@@ -1426,8 +1510,6 @@
         // the grouper keeps to one stretch by the deep pilings and waits for fish to come by
         const cx = (x0 + x1) / 2; b.tx = clamp(cx + rnd(-350, 350), x0, x1); b.ty = rnd(y0, y1);
       } else { b.tx = rnd(x0, x1); b.ty = rnd(y0, y1); }
-      // hunters keep away from the hub: they go round it, to the side
-      if (b.spec.role === 'hunter' && this.nearHub(b.tx, b.ty, 120)) b.tx = clamp(this.awayFromHub(b.tx), x0, x1);
     }
     nearestHunter(x, y, within) {
       let best = null, bd = within;
@@ -1444,7 +1526,9 @@
     }
     safeNow() {
       const p = this.player;
-      return this.mode !== 'play' || p.airborne || this.shield > 0 || ST.boostOn(this.s, 'shield') || this.nearHub(p.x, p.y, -150);
+      // nowhere is safe by itself any more, the hub included (owner, 2026-12-30); a bubble, a leap or the Sardine's
+      // school ball keeps you safe
+      return this.mode !== 'play' || p.airborne || this.shield > 0 || ST.boostOn(this.s, 'shield') || this.ability.ball > 0;
     }
     updateBigFish(dt) {
       const p = this.player;
@@ -1565,7 +1649,7 @@
       else {
         // patrolling, or after a fish of its own. You come first: it leaves its meal to chase you.
         if (live && touching() && !this.hiding) { this.caughtBy(b); return false; } // you swam into its mouth
-        if (hunts && !safe && b.cd <= 0 && dP < (sp.sense || E.hunterSense) && this.mayHunt(b)) {
+        if (hunts && !safe && b.cd <= 0 && dP < (sp.sense || E.hunterSense) * ST.stats.sneaky(this.s) && this.mayHunt(b)) {
           b.state = 'chase'; b.t = chaseFor; b.feed = null;
           A.sfx.warn();
           this.G.bus.emit('hunted', b.art || b.id);
@@ -1580,8 +1664,6 @@
           }
         }
       }
-      // hunters never swim into the hub: the hub runs down the middle, so they leave it sideways
-      if (this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
       return false;
     }
     // may this hunter start after you? At most E.hunt.together hunters are after you at once, and after one gives
@@ -1652,7 +1734,7 @@
       }
       // you come first: it leaves its meal for you
       if (live && touching() && !this.hiding) { this.caughtBy(b); return false; } // you swam into its mouth
-      if (live && b.cd <= 0 && dP < L.sense && this.mayHunt(b)) {
+      if (live && b.cd <= 0 && dP < L.sense * ST.stats.sneaky(this.s) && this.mayHunt(b)) {
         // it picks the spot you are heading for, and the tell begins
         const lead = L.tell + dP / L.speed, lx = p.vx * lead, ly = p.vy * lead, ll = Math.hypot(lx, ly), cap = ll > 420 ? 420 / ll : 1;
         b.lock = { x: p.x + lx * cap, y: p.y + ly * cap };
@@ -1661,7 +1743,6 @@
         this.G.bus.emit('hunted', b.art || b.id, 'ambush');
         return true;
       }
-      if (this.nearHub(b.o.x, b.o.y)) { b.tx = clamp(this.awayFromHub(b.o.x), b.box.x0, b.box.x1); b.ty = b.o.y; b.speedNow = Math.max(b.speedNow, sp.speed * 1.8); }
       return false;
     }
     // one of the hunter's own foods nearby: never a golden one, one by the hub, one in a boss's lair, or one of

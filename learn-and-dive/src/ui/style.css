@@ -57,7 +57,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .join .name-note{margin-bottom:8px}
 .title .small{font-size:14px;font-weight:700;color:var(--soft);margin:0}
 /* ---------- depth gauge: how deep you are, and how deep this animal can swim ---------- */
-.depth{position:absolute;right:calc(12px + var(--safe-r));top:calc(50% + 70px);transform:translateY(-50%);width:56px;height:min(210px,30vh);pointer-events:none}
+.depth{position:absolute;right:calc(12px + var(--safe-r));top:calc(50% + 90px);transform:translateY(-50%);width:56px;height:min(210px,26vh);pointer-events:none}
 .depth-bar{position:absolute;right:16px;top:0;bottom:0;width:14px;border-radius:9px;background:rgba(21,50,92,.5);box-shadow:0 0 0 3px var(--ink);overflow:hidden}
 .depth-ok{position:absolute;left:0;right:0;top:0;height:30%;background:linear-gradient(#f1fffb,#5fb3d6);transition:height .35s}
 .depth-lim{position:absolute;right:10px;width:26px;height:5px;margin-top:-2px;border-radius:3px;background:var(--gold-hi);box-shadow:0 0 0 2px var(--ink)}
@@ -106,7 +106,17 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .coins{justify-self:center;display:flex;align-items:center;gap:8px;padding:6px 18px 6px 8px;border-radius:99px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);transform-origin:center;font-weight:900;font-size:28px;line-height:1}
 .coins img{width:42px;height:42px}
 .left{display:flex;gap:12px;align-items:center;justify-self:start}
-.btns{display:flex;gap:10px;justify-self:end}
+.btns{display:flex;gap:10px;justify-self:end;margin-right:166px} /* the mini map has the corner */
+.round.has-new::after{content:'';position:absolute;top:-4px;right:-4px;width:18px;height:18px;border-radius:50%;background:var(--coral);border:3px solid var(--ink)} /* new animals in the journal */
+/* ---------- the mini map, in the top right corner (hud.js drawMini) ---------- */
+.minimap{position:absolute;top:calc(12px + var(--safe-t));right:calc(14px + var(--safe-r));width:156px;height:132px;padding:3px;border-radius:18px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);pointer-events:auto;overflow:hidden}
+.minimap canvas{display:block;width:100%;height:100%;border-radius:13px}
+.minimap:active{transform:translateY(2px);box-shadow:0 2px 0 var(--ink)}
+/* ---------- the joystick, bottom left, on touch screens (hud.js setupStick) ---------- */
+.stick{position:absolute;left:calc(18px + var(--safe-l));bottom:calc(20px + var(--safe-b));width:124px;height:124px;border-radius:50%;background:rgba(255,250,241,.55);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);pointer-events:auto;touch-action:none;display:grid;place-items:center}
+.stick.on{background:rgba(255,250,241,.78)}
+.stick-knob{width:56px;height:56px;border-radius:50%;background:var(--gold-hi);border:3px solid var(--ink);box-shadow:0 3px 0 var(--ink);pointer-events:none;transition:transform .15s ease-out}
+.stick.on .stick-knob{transition:none}
 .birdclock{position:absolute;top:calc(104px + var(--safe-t));left:calc(18px + var(--safe-l));width:58px;height:58px;border-radius:50%;background:var(--card);box-shadow:0 0 0 3px var(--ink);pointer-events:none}
 .birdclock svg{position:absolute;inset:0;transform:rotate(-90deg)}
 .birdclock circle{fill:none;stroke-width:9}
@@ -157,14 +167,14 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .bossbar.open span{color:#1f7a4d;font-weight:900}
 .bossbar.hit{animation:bought .5s}
 /* the fun fact card, on the right side under the buttons: the next animal's fact, or the boss's in a fight */
-.side-fact{position:absolute;top:calc(84px + var(--safe-t));right:calc(14px + var(--safe-r));width:min(290px,30vw);background:rgba(255,250,241,.96);border:3px solid var(--ink);border-radius:20px;box-shadow:0 4px 0 var(--ink);overflow:hidden;pointer-events:auto}
+.side-fact{position:absolute;top:calc(156px + var(--safe-t));right:calc(14px + var(--safe-r));width:min(290px,30vw);background:rgba(255,250,241,.96);border:3px solid var(--ink);border-radius:20px;box-shadow:0 4px 0 var(--ink);overflow:hidden;pointer-events:auto}
 .sf-head{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:4px 12px 4px 6px;border:none;background:none;font:inherit;color:var(--ink);text-align:left}
 .sf-head img{width:46px;height:36px;object-fit:contain;flex:none}
 .sf-head span{flex:1;min-width:0;display:grid}
 .sf-head small{font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--deep)}
 .sf-head b{font-size:16px;line-height:1.15;font-weight:900}
 .sf-head .tw{width:20px;height:20px;transition:transform .2s}
-.fact-text{margin:0;padding:0 14px 12px;font-size:15px;line-height:1.45;font-weight:700;color:var(--ink);max-height:max(90px,calc(50vh - 236px));overflow:auto} /* ends above the zone tag */
+.fact-text{margin:0;padding:0 14px 12px;font-size:15px;line-height:1.45;font-weight:700;color:var(--ink);max-height:max(60px,calc(50vh - 275px));overflow:auto} /* ends above the zone tag */
 .side-fact.folded .fact-text{display:none}
 .side-fact.folded{width:auto;max-width:min(240px,46vw)}
 .side-fact.folded .sf-head .tw{transform:rotate(90deg)}
@@ -236,6 +246,7 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .jump:active{transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
 .ability{position:relative;width:104px;height:104px;border-radius:50%;border:4px solid var(--ink);background:var(--gold-hi);box-shadow:0 5px 0 var(--ink);display:grid;place-items:center;align-content:center;gap:2px;font-weight:900;font-size:16px;overflow:hidden;padding:0}
 .ability .ic{width:40px;height:40px}
+.ability img{width:56px;height:36px;object-fit:contain;position:relative}
 .ability .cool{position:absolute;inset:0;background:rgba(21,50,92,.38);transform-origin:bottom;transform:scaleY(0)}
 .ability:active{transform:translateY(3px);box-shadow:0 2px 0 var(--ink)}
 .hint{position:absolute;left:50%;bottom:calc(26px + var(--safe-b));transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 160px));padding:12px 22px;border-radius:22px;background:var(--card);border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);font-weight:900;font-size:20px;text-align:center;pointer-events:none}
@@ -243,12 +254,21 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 @keyframes hintin{from{transform:translate(-50%,30px);opacity:0}}
 .toasts{position:absolute;top:calc(206px + var(--safe-t));left:50%;transform:translateX(-50%);display:grid;gap:8px;justify-items:center;pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
 @media (min-width:641px){.toasts{max-width:max(320px,calc(100vw - 660px))}} /* between the task list and the fun fact card */
-.toast{display:flex;align-items:center;gap:10px;padding:8px 18px 8px 10px;border-radius:18px;background:var(--card);border:3px solid var(--gold-deep);box-shadow:0 6px 16px rgba(21,50,92,.18);animation:hintin .35s cubic-bezier(.2,1.4,.4,1);transition:opacity .5s,transform .5s}
+@keyframes toastin{from{transform:translateY(-14px);opacity:0}} /* its own: the tip's slide-in also moves it half its width to the left */
+.toast{display:flex;align-items:center;gap:10px;padding:8px 18px 8px 10px;border-radius:18px;background:var(--card);border:3px solid var(--gold-deep);box-shadow:0 6px 16px rgba(21,50,92,.18);animation:toastin .35s cubic-bezier(.2,1.4,.4,1);transition:opacity .5s,transform .5s}
 .toast img{width:44px;height:44px;object-fit:contain}
 .toast .ic{color:var(--gold-deep)}
 .toast b{display:block;font-size:17px;line-height:1.15}
 .toast span{display:block;font-size:14px;color:var(--soft)}
 .toast.out{opacity:0;transform:translateY(-10px)}
+/* on a phone (hud.js phoneNote): one small note at a time; a plain note is its title only */
+.toast.slim{gap:8px;padding:5px 14px 5px 8px;border-radius:16px;border-width:3px;max-width:min(340px,calc(100vw - 32px));box-shadow:0 4px 10px rgba(21,50,92,.16)}
+.toast.slim img{width:32px;height:32px}
+.toast.slim .ic.big{width:26px;height:26px}
+.toast.slim b{font-size:15px}
+.toast.slim span{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.toast.slim.k-alert{border-color:var(--coral)}
+.toast.slim.k-teach,.toast.slim.k-alert{background:var(--card)}
 
 /* ---------- panels ---------- */
 .veil{position:fixed;inset:0;z-index:20;background:rgba(188,221,230,.55)}
@@ -403,6 +423,14 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .meters .name{font-size:16px}
   .belly{width:min(150px,34vw);height:24px}
   .round{width:48px;height:48px}
+  .btns{margin-right:0}
+  .minimap{top:calc(66px + var(--safe-t));width:100px;height:84px;padding:2px;border-radius:14px}
+  .minimap canvas{border-radius:10px}
+  .next{left:calc(14px + var(--safe-l));transform:none} /* beside the mini map */
+  .racebar,.bossbar{left:calc(14px + var(--safe-l));right:calc(124px + var(--safe-r));margin:0;width:auto;max-width:none}
+  .stick{width:116px;height:116px}
+  .stick-knob{width:52px;height:52px}
+  .hud.touch .boosts{bottom:calc(20px + 116px + 14px + var(--safe-b))}
   .round .ic{width:24px;height:24px}
   .btns{gap:6px}
   .birdclock{top:calc(84px + var(--safe-t));width:48px;height:48px;left:calc(16px + var(--safe-l))}
@@ -410,7 +438,7 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .toasts{top:calc(262px + var(--safe-t))}
   .hint:not([hidden])~.toasts{top:calc(354px + var(--safe-t))} /* a two-line tip sits above the notes, never under them */
   .tasks{top:calc(206px + var(--safe-t));left:calc(14px + var(--safe-l));width:min(300px,calc(100vw - 28px))}
-  .next{top:calc(134px + var(--safe-t));width:min(300px,calc(100vw - 28px));grid-template-columns:40px 1fr;column-gap:8px;padding:4px 10px 6px 6px;border-radius:16px}
+  .next{top:calc(134px + var(--safe-t));width:calc(100vw - 138px - var(--safe-l) - var(--safe-r));grid-template-columns:40px 1fr;column-gap:8px;padding:4px 10px 6px 6px;border-radius:16px}
   .next>img{width:40px;height:32px}
   .next-txt{flex-direction:column;align-items:flex-start;gap:0}
   .next-txt b{font-size:14px}.next-txt span{font-size:12.5px}
@@ -466,7 +494,14 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .depth-you{width:30px;height:30px;margin-top:-15px;right:8px}
   .zone-tag{display:none}
   .tasks{top:calc(134px + var(--safe-t))}
-  .side-fact{top:calc(80px + var(--safe-t));width:min(300px,40vw);z-index:4}
+  .side-fact{top:calc(104px + var(--safe-t));width:min(300px,40vw);z-index:4}
+  .btns{margin-right:110px}
+  .minimap{top:calc(12px + var(--safe-t));width:100px;height:84px;padding:2px;border-radius:14px}
+  .next{left:50%;transform:translateX(-50%)}
+  .racebar,.bossbar{left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100vw - 32px)}
+  .stick{width:108px;height:108px;bottom:calc(16px + var(--safe-b))}
+  .stick-knob{width:48px;height:48px}
+  .hud.touch .boosts{bottom:calc(16px + 108px + 12px + var(--safe-b))}
   .side-fact.folded .sf-head b{display:none}
   .fact-text{max-height:calc(100vh - 160px)}
   .boosts{top:auto;bottom:calc(20px + var(--safe-b));left:calc(16px + var(--safe-l))}
@@ -476,8 +511,8 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .next>img{width:36px;height:28px}
   .next-txt{flex-direction:column;align-items:flex-start;gap:0}
   .next-txt b{font-size:13.5px}.next-txt span{font-size:12px}
-  .toasts,.bossbar:not([hidden])~.toasts,.racebar:not([hidden])~.toasts{top:calc(148px + var(--safe-t))}
-  .bossbar:not([hidden])~.toasts{top:calc(160px + var(--safe-t))}
+  /* sideways the middle is the fish: the one note sits low, between the stick and the buttons */
+  .toasts,.bossbar:not([hidden])~.toasts,.racebar:not([hidden])~.toasts{top:auto;bottom:calc(14px + var(--safe-b));max-width:min(380px,calc(100vw - 330px))}
   .crab-row .pill{min-height:44px;padding:4px 14px;font-size:16px}
   .crab-say p{font-size:16px}
   /* a sideways phone: the name on the left, the card on the right */
