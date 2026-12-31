@@ -7,11 +7,13 @@
      or signed out) the board says it is unavailable and the game plays as normal.
    - currentsandcritters.com (the website copy: the page sets window.GULP_SITE before the game loads, with the
      board's address in GULP_SITE.board): the game server at play.currentsandcritters.com
-     (learn_and_dive_board.py in the website's repository), one row per DEVICE (owner, 2026-12-29: "make it so you
-     can create a name or use a random one and whatever device you are playing with you will stick to and it will
-     save device per device but you can see others names on the game"). The first time a device joins, it makes a
-     random id and key for itself and keeps them in localStorage (gulp.device). The server keeps only hashes of
-     them, so only this device can change or remove its row, and it stays this device's row from game to game.
+     (learn_and_dive_board.py in the website's repository), one row per ACCOUNT since 2026-12-31 (owner: "make it
+     so everytime you sign in on a device you do not create a new person on the leaderboard after you make your
+     name that is your name", then "sign in with google and stuff or just play as guest"). A signed-in game sends
+     its Firebase ID token (src/core/account.js) and the server checks it, so the row is the account's on every
+     device. A guest is not on the board. Before accounts, each device made a random id and key for itself
+     (localStorage gulp.device) and had a row of its own; the first signed-in score from that device sends them
+     too, and the server gives that row to the account (or drops it, if the account has a row already).
      Names are unique there, and the server checks how fast a score can grow before it believes it.
 
    Child safety, by design, in both copies:
@@ -90,7 +92,7 @@
     if (db && me) queue(() => db.doc('leaderboard/' + me).delete()).catch(() => { note = 'Could not leave just now. Try again in a moment.'; notify(); });
   }
 
-  // ---------- the website: the game server, one row per device ----------
+  // ---------- the website: the game server, one row per account (a device row from before accounts moves into it) ----------
   const DEVICE = 'gulp.device';
   const ID_OK = /^[A-Za-z0-9_-]{16,48}$/, KEY_OK = /^[A-Za-z0-9_-]{24,64}$/, PID_OK = /^[0-9a-f]{12}$/;
   // this device's id and key: made the first time it joins, then kept (make: create them if there are none)
@@ -106,7 +108,10 @@
     try { localStorage.setItem(DEVICE, JSON.stringify(d)); if (!device(false)) return null; } catch (e) { return null; }
     return d;
   }
+  const ACC = () => (window.GULP_ACCOUNT && window.GULP_ACCOUNT.enabled ? window.GULP_ACCOUNT : null);
+  const signedIn = () => !!(ACC() && ACC().signedIn);
   function keepPid(pid) {
+    if (signedIn()) { if (PID_OK.test(pid)) ACC().keep('pid', pid); return; }
     const d = device(false);
     if (d && PID_OK.test(pid) && d.pid !== pid) { d.pid = pid; try { localStorage.setItem(DEVICE, JSON.stringify(d)); } catch (e) { /* kept for this visit */ } }
   }
@@ -142,7 +147,7 @@
     if (status === 'idle' || status === 'error') { status = 'loading'; notify(); }
     const slow = setTimeout(() => { if (status === 'loading') { status = 'slow'; notify(); } }, SLOW_MS); // the server may be waking up
     try {
-      const d = device(false), q = d && d.pid ? '?me=' + d.pid : '';
+      const d = device(false), pid = signedIn() ? ACC().kept('pid') : d && d.pid, q = pid && PID_OK.test(pid) ? '?me=' + pid : '';
       const { code, out } = await call('/board' + q);
       if (!(code === 200 && took(out))) status = rows.length ? 'slow' : 'error';
     } catch (e) { status = rows.length ? 'slow' : 'error'; }
@@ -152,8 +157,12 @@
   }
   function startSite() {
     const d = device(false);
-    me = d && d.pid;
-    try { localStorage.setItem('gulp.probe', '1'); localStorage.removeItem('gulp.probe'); canWrite = true; } catch (e) { canWrite = false; note = 'This browser cannot keep your place on the leaderboard, so you can only look at it.'; }
+    me = signedIn() ? ACC().kept('pid') : null;
+    if (!PID_OK.test(me || '')) me = null;
+    // a guest looks at the board; signing in is the way onto it
+    if (ACC() && !signedIn()) { canWrite = false; if (window.Gulp && window.Gulp.state) window.Gulp.state.board.on = false; }
+    else { try { localStorage.setItem('gulp.probe', '1'); localStorage.removeItem('gulp.probe'); canWrite = true; } catch (e) { canWrite = false; note = 'This browser cannot keep your place on the leaderboard, so you can only look at it.'; } }
+    void d;
     readSite().then(() => { if (window.Gulp && window.Gulp.state) push(window.Gulp.state, true); });
     // look again now and then while the game is on screen, so other players' names and scores move
     setInterval(() => { if (document.visibilityState !== 'hidden') readSite(); }, POLL_MS);
@@ -165,13 +174,20 @@
   };
   let renaming = null; // the name you had before a change of name the server has not answered yet
   function sendSite(s, row, key) {
-    const d = device(true);
-    if (!d) { canWrite = false; note = 'This browser cannot keep your place on the leaderboard, so you can only look at it.'; notify(); return; }
+    if (!signedIn()) return;
     writing = true;
     const prev = renaming; renaming = null;
-    queue(() => call('/score', { device: d.id, key: d.key, nick: row.nick, animal: row.animal, coins: row.coins, met: row.met }))
+    // this device's row from before accounts, if it made one: the server gives it to the account
+    const old = device(false);
+    queue(() => ACC().token().then(tok => {
+      if (!tok) return { code: 401, out: {} };
+      const body = { idToken: tok, nick: row.nick, animal: row.animal, coins: row.coins, met: row.met };
+      if (old) Object.assign(body, { device: old.id, key: old.key });
+      return call('/score', body);
+    }))
       .then(({ code, out }) => {
         if (code === 200 && took(out)) {
+          if (old) { try { localStorage.removeItem(DEVICE); } catch (e) { /* sent again next time, which changes nothing */ } }
           last = key; lastAt = Date.now();
           note = out.me && out.me.behind ? 'Your coins on the leaderboard are catching up with your game. They count up while you play.' : '';
           return;
@@ -186,17 +202,18 @@
           if (window.Gulp && window.Gulp.save) window.Gulp.save();
           return;
         }
-        if (code === 403) { try { localStorage.removeItem(DEVICE); } catch (e) { /* nothing kept */ } me = null; last = ''; note = 'Your place on the leaderboard was started again on this device.'; return; }
+        if (code === 401) { note = 'Sign in again to keep your place on the leaderboard.'; return; }
         note = code === 429 ? 'Lots of players are joining right now. Your score will be sent again in a moment.' : 'Your score could not be sent just now. It will try again.';
       })
       .catch(() => { note = 'Your score could not be sent just now. It will try again.'; })
       .then(() => { sent(); notify(); });
   }
   function leaveSite() {
-    const d = device(false);
     rows = rows.filter(r => r.id !== me); rank = 0; notify();
-    if (!d) return;
-    queue(() => call('/leave', { device: d.id, key: d.key }))
+    if (!signedIn()) return;
+    // the token at hand, so a Leave sent as the page starts over still goes (keepalive)
+    const now = ACC().tokenNow();
+    queue(() => (now ? Promise.resolve(now) : ACC().token()).then(tok => call('/leave', { idToken: tok })))
       .then(({ code }) => { if (code !== 200) { note = 'Could not leave just now. Try again in a moment.'; notify(); } else readSite(); })
       .catch(() => { note = 'Could not leave just now. Try again in a moment.'; notify(); });
   }

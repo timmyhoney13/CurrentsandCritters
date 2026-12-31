@@ -7,6 +7,10 @@ What has to hold:
   * the nickname rules and the list of playable animals are the game's own
     (learn-and-dive/src/core/names.js and src/data/roster.js), so a name the
     game accepts is a name the server accepts, and the other way round;
+  * a signed-in player (a verified Firebase ID token) is ONE row, whatever
+    device sends it; a bad token is refused, and the stored board holds no uid;
+  * a device's row from before accounts becomes the account's the first time
+    that device signs in (or goes, if the account already has a row);
   * a device's key guards its row: another device cannot change or remove it;
   * names are unique, ignoring case and spaces;
   * scores are checked: a new row starts at no more than START_MAX and a row
@@ -100,6 +104,18 @@ class FakeDB:
 
     def collection(self, name):
         return FakeCollection(self, name)
+
+
+def _verify(token):
+    """The tests' stand-in for Firebase: "tok:<uid>" is that account, anything else is not signed in."""
+    return {"uid": token[4:]} if isinstance(token, str) and token.startswith("tok:") and len(token) > 4 else None
+
+
+def acct(uid, nick, coins=0, animal="mullet", met=1, device=None, addr="10.1.0.1"):
+    body = {"idToken": "tok:" + uid, "nick": nick, "animal": animal, "coins": coins, "met": met}
+    if device is not None:
+        body.update({"device": _device(device), "key": _key(device)})
+    return board.post_score(body, addr)
 
 
 def score(n, nick, coins=0, animal="mullet", met=1, key=None):
@@ -314,6 +330,86 @@ class Board(unittest.TestCase):
             self.assertEqual(sorted(r["nick"] for r in out["rows"]), ["High", "New Low", "Newcomer"])
         finally:
             board.MAX_ROWS = saved
+
+
+class Accounts(unittest.TestCase):
+    """A signed-in game sends its ID token: the row is the account's, on every device."""
+
+    def setUp(self):
+        self.clock = Clock()
+        board._reset_for_tests(clock=self.clock, verify_token=_verify)
+
+    def test_one_account_is_one_row_on_every_device(self):
+        status, first = acct("alice-uid", "Sunny Sardine", coins=100, addr="10.1.0.1")
+        self.assertEqual(status, 200)
+        self.clock.t += 60
+        status, second = acct("alice-uid", "Sunny Sardine", coins=900, animal="bunker", addr="10.2.0.2")  # her phone
+        self.assertEqual(status, 200)
+        self.assertEqual(second["total"], 1)
+        self.assertEqual(second["me"]["id"], first["me"]["id"])
+        self.assertEqual((second["rows"][0]["coins"], second["rows"][0]["animal"]), (900, "bunker"))
+
+    def test_two_accounts_are_two_rows_and_names_stay_unique(self):
+        acct("alice-uid", "Sunny Sardine", coins=10)
+        status, out = acct("bob-uid", "sunny sardine", coins=10)
+        self.assertEqual((status, out.get("why")), (409, "taken"))
+        status, out = acct("bob-uid", "Brave Bunker", coins=20)
+        self.assertEqual((status, out["total"]), (200, 2))
+
+    def test_a_token_that_does_not_check_out_is_refused(self):
+        for token in ("", "nope", "tok:", 7, "tok:" + "x" * 5000):
+            status, out = board.post_score({"idToken": token, "nick": "Sunny Sardine", "animal": "mullet",
+                                            "coins": 1, "met": 1}, "10.1.0.1")
+            self.assertEqual((status, out["error"]), (401, "signin"), token if isinstance(token, int) else token[:10])
+        self.assertEqual(board.read_board()[1]["total"], 0)
+
+    def test_the_board_never_holds_the_uid(self):
+        db = FakeDB()
+        board._reset_for_tests(get_firestore=lambda: db, clock=self.clock, verify_token=_verify)
+        acct("alice-uid-1234567890", "Sunny Sardine", coins=10)
+        board.flush(True)
+        raw = zlib.decompress(db.docs[board.DOC_COLLECTION + "/" + board.DOC_ID]["rows"]).decode()
+        self.assertNotIn("alice-uid-1234567890", raw)
+        self.assertNotIn("alice-uid-1234567890", json.dumps(board.read_board()[1]))
+
+    def test_a_row_from_before_accounts_becomes_the_accounts(self):
+        _, before = score(1, "Timmy", coins=199, animal="sardine", met=8)
+        self.clock.t += 30
+        status, out = acct("tim-uid", "Timmy", coins=10 ** 9, animal="sardine", met=8, device=1)
+        self.assertEqual(status, 200)
+        self.assertEqual(out["total"], 1)
+        self.assertEqual(out["me"]["id"], before["me"]["id"], "the same place on the board, with the same public id")
+        # its coins keep growing at the rate from where they were, not from a new row's start
+        self.assertEqual(out["me"]["coins"], 199 + 30 * board.RATE_PER_SEC + board.BURST)
+        # the device's own id and key no longer reach the row: it is the account's now
+        status, refused = score(1, "Timmy", coins=5)
+        self.assertEqual((status, refused.get("why")), (409, "taken"))
+        self.assertEqual(board.read_board()[1]["total"], 1)
+
+    def test_another_devices_row_goes_when_the_account_already_has_one(self):
+        score(1, "Timmy", coins=199)
+        score(2, "Timmey", coins=108)
+        score(3, "Tim", coins=70)
+        acct("tim-uid", "Timmy", coins=199, device=1)
+        status, out = acct("tim-uid", "Timmy", coins=199, device=2)
+        self.assertEqual((status, sorted(r["nick"] for r in out["rows"])), (200, ["Tim", "Timmy"]))
+        _, out = acct("tim-uid", "Timmy", coins=199, device=3)
+        self.assertEqual([r["nick"] for r in out["rows"]], ["Timmy"])
+        self.assertEqual(score(9, "Timmey", coins=1)[0], 200, "and the names those rows had are free again")
+
+    def test_a_device_id_without_its_key_claims_nothing(self):
+        score(1, "Timmy", coins=199)
+        status, out = board.post_score({"idToken": "tok:mallory", "device": _device(1), "key": _key(2),
+                                        "nick": "Mallory Manta", "animal": "mullet", "coins": 1, "met": 1}, "10.1.0.9")
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(r["nick"] for r in out["rows"]), ["Mallory Manta", "Timmy"])
+
+    def test_a_signed_in_player_can_leave(self):
+        acct("alice-uid", "Sunny Sardine", coins=10)
+        status, out = board.leave({"idToken": "tok:alice-uid"}, "10.1.0.1")
+        self.assertEqual((status, out), (200, {"ok": True, "left": True}))
+        self.assertEqual(board.read_board()[1]["total"], 0)
+        self.assertEqual(board.leave({"idToken": "bad"}, "10.1.0.1")[0], 401)
 
 
 class Stored(unittest.TestCase):
@@ -547,6 +643,17 @@ class OverHttp(unittest.TestCase):
         self.assertEqual((status, out["left"]), (200, True))
         status, _, read = self.call("GET", "/api/learn-and-dive/board")
         self.assertEqual((status, read["total"]), (200, 0))
+
+    def test_a_signed_in_game_over_http(self):
+        board._reset_for_tests(verify_token=_verify)
+        status, _, out = self.call("POST", "/api/learn-and-dive/score",
+                                   {"idToken": "tok:jolly", "nick": "Jolly Manta", "animal": "manta-ray", "coins": 50, "met": 3})
+        self.assertEqual((status, out["total"]), (200, 1))
+        status, _, out = self.call("POST", "/api/learn-and-dive/score",
+                                   {"idToken": "tok:", "nick": "Jolly Manta", "animal": "manta-ray", "coins": 50, "met": 3})
+        self.assertEqual((status, out["error"]), (401, "signin"))
+        status, _, out = self.call("POST", "/api/learn-and-dive/leave", {"idToken": "tok:jolly"})
+        self.assertEqual((status, out["left"]), (200, True))
 
     def test_the_status_codes(self):
         self.call("POST", "/api/learn-and-dive/score", {"device": _device(1), "key": _key(1), "nick": "Sunny Sardine",

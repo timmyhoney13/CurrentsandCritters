@@ -341,7 +341,7 @@
     els.next.setAttribute('aria-label', nd ? `Next animal: ${nameOf(id)}. ${pct} percent of the way there` : `You are the biggest animal of this Ocean Cycle. Next: Ocean Cycle ${cy.next}. ${when}`);
   }
 
-  const isTyping = el => el && el.tagName === 'INPUT' && (el.type === 'text' || el.type === '' || !el.getAttribute('type'));
+  const isTyping = el => el && el.tagName === 'INPUT' && (['text', 'password', 'email'].includes(el.type) || el.type === '' || !el.getAttribute('type'));
   function keyCapture(on) { const k = G && G.game && G.game.input && G.game.input.keyboard; if (k) k.preventDefault = on; }
 
   // ---------- nicknames (title screen and leaderboard tab) ----------
@@ -365,6 +365,130 @@
     const inp = h('input', { type: 'text', maxlength: '16', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'words', spellcheck: 'false', enterkeyhint: 'go', placeholder: 'Type a nickname', 'aria-label': 'Nickname' });
     return inp;
   }
+
+  // ---------- signing in: the website copy only (src/core/account.js) ----------
+  // Sign in, create an account (a username, a password and, if wanted, a grown-up's recovery email), or Google where
+  // the website may use it. On the title card, and in the Account panel during a game. Signed in, the page starts
+  // again, so the account's game is the one that plays.
+  const ACC = () => window.GULP_ACCOUNT;
+  // Google's own G, as Google asks a sign-in button to show it (the card game's button uses the same one)
+  const GOOGLE_G = '<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+  const site = () => !!(ACC() && ACC().enabled);
+  function busy(btn, text) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.dataset.was = btn.textContent; btn.textContent = text; }
+  function unbusy(btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); if (btn.dataset.was) btn.textContent = btn.dataset.was; }
+  function startAgain() { G.resetting = true; location.reload(); }
+  function authBox(root, opts) {
+    const AC = ACC();
+    opts = opts || {};
+    const TITLE = { signin: 'Sign in', create: 'Create an account', forgot: 'Forgot your password?' };
+    const GO = { signin: 'Sign in', create: 'Create account', forgot: 'Email me a link' };
+    const WAIT = { signin: 'Signing in...', create: 'Making your account...', forgot: 'Sending...' };
+    const link = (text, fn, id) => { const b = h('button', { class: 'link', type: 'button' }, text); if (id) b.id = id; b.onclick = () => { A.sfx.tap(); fn(); }; return b; };
+    const line = (cls, text) => { const p = h('p', { class: cls }); p.textContent = text; return p; };
+    function draw(pane) {
+      if (!root.isConnected && root.parentNode) return;
+      root.replaceChildren();
+      root.dataset.pane = pane;
+      if (opts.onPane) opts.onPane(pane);
+      if (pane === 'pick') pick(); else form(pane);
+    }
+    function pick() {
+      const L = AC.legacy;
+      if (L && opts.title) root.appendChild(line('auth-lead', `This device has a game saved: the ${nameOf(L.animal)} with ${fmt(L.coins)} Critter Coins. Sign in or create an account to keep it.`));
+      const msg = h('p', { class: 'name-note', role: 'status', 'aria-live': 'polite' });
+      const g = h('button', { class: 'pill google', type: 'button', id: 'a-google' }, GOOGLE_G + 'Continue with Google');
+      g.hidden = !AC.googleOk;
+      // straight from the click: the Google window it opens is one the player asked for, so it is not blocked
+      g.onclick = () => { A.sfx.tap(); if (G.playing) G.save(); busy(g, 'Opening Google...'); AC.google().then(r => done(r, msg, g)); };
+      const row = h('div', { class: 'auth-row' });
+      const si = h('button', { class: 'pill gold', type: 'button', id: 'a-signin' }, 'Sign in');
+      const cr = h('button', { class: 'pill gold', type: 'button', id: 'a-create' }, 'Create account');
+      si.onclick = () => { A.sfx.tap(); draw('signin'); };
+      cr.onclick = () => { A.sfx.tap(); draw('create'); };
+      row.append(si, cr);
+      root.append(row, g, msg);
+      if (AC.status === 'broken') { msg.textContent = 'Signing in is not working right now. You can still play as a guest.'; msg.classList.add('bad'); }
+      // the Google button shows once the website is known to be allowed to use it
+      const watch = () => { if (!g.isConnected) { AC.off(watch); return; } g.hidden = !AC.googleOk; };
+      AC.on(watch);
+    }
+    function field(f, id, label, type, auto, hint) {
+      const wrap = h('div', { class: 'auth-field' });
+      const inp = h('input', { id, type, autocomplete: auto, autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: type === 'email' ? '190' : type === 'password' ? '64' : '15' });
+      const row = h('div', { class: 'auth-line' });
+      row.appendChild(inp);
+      if (type === 'password') {
+        const eye = h('button', { class: 'pill eye', type: 'button', 'aria-label': 'Show the password' }, 'Show');
+        eye.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.textContent = show ? 'Hide' : 'Show'; eye.setAttribute('aria-label', show ? 'Hide the password' : 'Show the password'); inp.focus(); };
+        row.appendChild(eye);
+      }
+      wrap.append(h('label', { for: id }, label), row);
+      if (hint) wrap.appendChild(line('auth-hint', hint));
+      f.appendChild(wrap);
+      return inp;
+    }
+    function form(pane) {
+      const f = h('form', { class: 'auth-form', novalidate: '' });
+      f.appendChild(line('auth-title', TITLE[pane]));
+      const user = field(f, 'a-user', 'Username', 'text', 'username', pane === 'create' ? 'Letters only. It is your name on the leaderboard too, so make one up: not your real name.' : '');
+      const pass = pane === 'forgot' ? null : field(f, 'a-pass', 'Password', 'password', pane === 'create' ? 'new-password' : 'current-password', pane === 'create' ? 'At least 8 letters and numbers. Keep it secret.' : '');
+      const mail = pane === 'create' ? field(f, 'a-mail', 'Recovery email <em>(you can skip this)</em>', 'email', 'email', 'A grown-up\'s email, in case you forget your password.') : null;
+      if (pane === 'forgot') f.appendChild(line('auth-hint', 'If your account has a confirmed recovery email, we email it a link to pick a new password.'));
+      if (opts.name && pane !== 'create') user.value = opts.name;
+      const msg = h('p', { class: 'name-note', id: 'a-msg', role: 'status', 'aria-live': 'polite' });
+      const go = h('button', { class: 'pill gold', type: 'submit', id: 'a-go' }, GO[pane]);
+      const links = h('div', { class: 'auth-links' });
+      if (pane === 'signin') links.append(link('Forgot your password?', () => { opts.name = user.value; draw('forgot'); }, 'a-forgot'), link('Make a new account', () => draw('create')));
+      if (pane === 'create') links.appendChild(link('I already have an account', () => draw('signin')));
+      links.appendChild(link('Back', () => draw(pane === 'forgot' ? 'signin' : 'pick'), 'a-back'));
+      f.append(msg, go, links);
+      // what the server or Firebase says is shown under the form, never in a popup
+      f.onsubmit = async e => {
+        e.preventDefault();
+        if (go.disabled) return;
+        msg.classList.remove('bad'); msg.textContent = '';
+        if (G.playing) G.save(); // a guest's game so far goes into the new account
+        busy(go, WAIT[pane]);
+        let r;
+        if (pane === 'signin') r = await AC.signIn(user.value, pass.value);
+        else if (pane === 'create') r = await AC.create(user.value, pass.value, mail.value);
+        else r = await AC.forgot(user.value);
+        if (pane === 'forgot') { unbusy(go); msg.textContent = r.why; msg.classList.toggle('bad', !r.ok); return; }
+        done(r, msg, go);
+      };
+      root.appendChild(f);
+      setTimeout(() => { if (user.isConnected) user.focus(); }, 30);
+    }
+    function done(r, msg, btn) {
+      if (r && r.ok) { btn.textContent = 'Getting your game...'; startAgain(); return; }
+      unbusy(btn);
+      if (r && r.why) { msg.textContent = r.why; msg.classList.add('bad'); }
+    }
+    draw(opts.start || 'pick');
+    return { draw };
+  }
+  // during a game: sign in, or create an account, without losing the game so far
+  hud.openAccount = function (start) {
+    const p = open('account', `<h2>Your account</h2><p class="sub">Sign in or create an account to keep your game and be on the leaderboard, on every device you play on.</p><div class="auth" id="auth-box"></div>`);
+    authBox($('#auth-box', p), { start: start || 'pick' });
+  };
+  hud.openRecoveryEmail = function () {
+    const p = open('account', `<h2>Recovery email</h2><p class="sub">A grown-up's email, in case you forget your password. We send it a link, and it counts once that link is opened.</p>
+      <form class="auth-form" id="mail-form" novalidate><div class="auth-field"><label for="a-mail">Email</label><div class="auth-line"><input id="a-mail" type="email" autocomplete="email" maxlength="190" spellcheck="false" autocapitalize="none"></div></div>
+      <p class="name-note" id="a-msg" role="status" aria-live="polite"></p><button class="pill gold" id="a-go" type="submit">Send the link</button></form>`);
+    const f = $('#mail-form', p), msg = $('#a-msg', p), go = $('#a-go', p), inp = $('#a-mail', p);
+    setTimeout(() => inp.focus(), 30);
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const bad = ACC().emailProblem(inp.value) || (inp.value.trim() ? '' : 'Type an email.');
+      if (bad) { msg.textContent = bad; msg.classList.add('bad'); return; }
+      busy(go, 'Sending...');
+      const said = await ACC().addEmail(inp.value);
+      unbusy(go);
+      msg.classList.toggle('bad', !/^We sent|already confirmed/.test(said));
+      msg.textContent = said;
+    };
+  };
 
   hud.coinTarget = () => { const r = els['coin-icon'].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   hud.safeTop = () => { const t = $('.hud-top'); return t && !els.hud.hidden ? t.getBoundingClientRect().bottom : 0; };
@@ -969,7 +1093,7 @@
   // ---------- leaderboard (src/core/board.js keeps it in the artifact's shared database) ----------
   function drawBoard(body) {
     const B = window.GULP_BOARD, s = G.state, site = B.kind === 'site';
-    body.innerHTML = `<h2>Leaderboard</h2><p class="sub">${site ? `Critter Coins earned by everyone who plays ${GAME} on the Currents and Critters website, one row for each device.` : `Critter Coins earned by everyone who plays this copy of ${GAME}.`} The same board stands in the water next to Critter Cove.</p><div id="lb"><div id="lb-list"></div><div class="join" id="lb-me"></div></div>`;
+    body.innerHTML = `<h2>Leaderboard</h2><p class="sub">${site ? `Critter Coins earned by everyone who plays ${GAME} on the Currents and Critters website: one row for each player, on every device they sign in on.` : `Critter Coins earned by everyone who plays this copy of ${GAME}.`} The same board stands in the water next to Critter Cove.</p><div id="lb"><div id="lb-list"></div><div class="join" id="lb-me"></div></div>`;
     const box = $('#lb-list', body), me = $('#lb-me', body);
     const line = (cls, text) => { const e = h('p', { class: cls }); e.textContent = text; return e; };
     let meKey = null;
@@ -990,7 +1114,14 @@
         row.append(inp, dice, ok);
         me.append(row, note);
       };
-      if (s.board.on) {
+      if (site && !ACC().signedIn) {
+        // a guest is not on the board: signing in is the way on
+        me.appendChild(line('', 'Sign in or create an account to put your name on the leaderboard. Guests can look at it.'));
+        const row = h('div', { class: 'row' });
+        const go = h('button', { class: 'pill gold', type: 'button', id: 'lb-signin' }, 'Sign in or create an account');
+        go.onclick = () => { A.sfx.tap(); hud.openAccount('pick'); };
+        row.append(go); me.appendChild(row);
+      } else if (s.board.on) {
         me.appendChild(line('', `You are on the leaderboard as ${s.board.nick}.`));
         editor('Change name', n => { A.sfx.buy(); B.rename(s, n); G.save(); drawMe(); });
         const row = h('div', { class: 'row' });
@@ -1004,9 +1135,9 @@
       }
       if (B.note) me.appendChild(line('soon', B.note));
       me.appendChild(line('note', site
-        ? `Only your nickname and your game numbers are shared. Use a nickname, not a real name. This device keeps your place on the board from game to game; on another device you get a row of its own. Each player's game sends its own score and the server checks it, but this board is for fun, not an official ranking. You can leave it any time.`
+        ? `Only your nickname and your game numbers are shared. Use a nickname, not a real name. Your account keeps your place on the board, the same on every device you sign in on. Each player's game sends its own score and the server checks it, but this board is for fun, not an official ranking. You can leave it any time.`
         : `Only your nickname and your game numbers are shared. Use a nickname, not a real name. Each player's own game sends its score, so this board is for fun among the people ${GAME} is shared with, not an official ranking. You can leave it any time.`));
-      meKey = [s.board.on, s.board.nick, B.canWrite, B.note].join('|');
+      meKey = [s.board.on, s.board.nick, B.canWrite, B.note, site && ACC().signedIn].join('|');
     }
     function render() {
       if (!box.isConnected) { B.off(render); return; }
@@ -1036,7 +1167,7 @@
       if (site && s.board.on && B.rank > B.rows.length) box.appendChild(line('rank-line', `You are number ${fmt(B.rank)} of ${fmt(B.total)} players.`));
       if (site && !B.kept) box.appendChild(line('soon', 'This leaderboard starts fresh when the game server restarts.'));
       // the name box is rebuilt only when something about it changed, and never under a player's fingers
-      const key = [s.board.on, s.board.nick, B.canWrite, B.note].join('|');
+      const key = [s.board.on, s.board.nick, B.canWrite, B.note, site && ACC().signedIn].join('|');
       if (key !== meKey && !me.contains(document.activeElement)) drawMe();
     }
     B.on(render); B.start(); render();
@@ -1114,7 +1245,8 @@
       <label class="set"><span>Hunters and bosses<small>Barracuda, bonito, sailfish and tarpon chase every animal but the dolphin for a few seconds, then give up. Goliath groupers wait by the pilings and charge, great white sharks hunt the roosterfish and the dolphin, and the Boss Arena has two bosses. Being caught only empties your belly</small></span><input type="checkbox" id="hunters" ${o.hunters !== false ? 'checked' : ''}></label>
       <label class="set"><span>Calm mode<small>Fewer splashes and no screen shake</small></span><input type="checkbox" id="calm" ${o.calm ? 'checked' : ''}></label>
       ${fullScreenRow()}
-      <p class="note">The music is the Currents and Critters theme song. ${GAME} saves on this device. There is no chat, no ads, and nothing to buy with real money. Critter Coins are play money.</p>
+      ${site() ? '<div class="set two acct" id="acct-row"></div>' : ''}
+      <p class="note">The music is the Currents and Critters theme song. ${!site() ? GAME + ' saves on this device.' : ACC().signedIn ? 'Your game is saved to your account.' : 'Guest games are not saved.'} There is no chat, no ads, and nothing to buy with real money. Critter Coins are play money.</p>
       <div class="row"><button class="pill gold" id="resume" data-focus>Keep playing</button><button class="pill" id="reset">Start over</button></div>`);
     function row(k, label, vol) {
       return `<div class="set"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round((o[vol] == null ? A.opts[vol] : o[vol]) * 100)}" id="${k}-vol" aria-label="${label} volume"><input type="checkbox" id="${k}" ${o[k] ? 'checked' : ''} aria-label="${label} on"></div>`;
@@ -1135,6 +1267,25 @@
       d0.addEventListener('fullscreenchange', label); d0.addEventListener('webkitfullscreenchange', label);
     }
     $('#hunters', p).onchange = e => { o.hunters = e.target.checked; G.applySettings(); };
+    // the website: who is signed in, or a way to sign in
+    const acct = $('#acct-row', p);
+    if (acct) {
+      const AC = ACC(), who = h('span'), small = h('small'), btns = h('span', { class: 'acct-btns' });
+      who.textContent = AC.signedIn ? (AC.how === 'google' ? 'Signed in with Google' : 'Signed in as ' + AC.name) : 'Playing as a guest';
+      small.textContent = AC.signedIn ? 'Your game and your place on the leaderboard are the same on every device you sign in on.' : 'Guest games are not saved. Sign in or create an account to keep this one.';
+      who.appendChild(small);
+      if (AC.signedIn) {
+        if (AC.how === 'password') { const m = h('button', { class: 'pill', type: 'button', id: 'addmail' }, 'Recovery email'); m.onclick = () => { A.sfx.tap(); hud.openRecoveryEmail(); }; btns.appendChild(m); }
+        const so = h('button', { class: 'pill', type: 'button', id: 'signout' }, 'Sign out');
+        so.onclick = async () => { A.sfx.tap(); G.save(); busy(so, 'Signing out...'); await AC.signOut(); startAgain(); };
+        btns.appendChild(so);
+      } else {
+        const si = h('button', { class: 'pill gold', type: 'button', id: 'signin' }, 'Sign in');
+        si.onclick = () => { A.sfx.tap(); hud.openAccount('pick'); };
+        btns.appendChild(si);
+      }
+      acct.append(who, btns);
+    }
     $('#resume', p).onclick = () => hud.closePanel();
     $('#reset', p).onclick = () => hud.confirm('Start over from the beginning?', 'All your coins, upgrades and animals will be gone.', 'Start over', () => G.reset());
   };
@@ -1172,29 +1323,39 @@
   // ---------- title ----------
   // The animal you are playing waits under the title; the Pier behind is a still picture until Play,
   // then the fish leaps from here into the water. The nickname is for the leaderboard: never required.
-  hud.showTitle = function (hasSave, onPlay) {
-    const s = G.state, a = ST.animal(s) || {}, board = window.GULP_BOARD.enabled;
-    const t = h('div', { class: 'title', id: 'title' }, `
+  hud.showTitle = function (hasSave, onPlay, hello) {
+    const s = G.state, a = ST.animal(s) || {}, board = window.GULP_BOARD.enabled, AC = ACC(), web = site();
+    // the website: 'choose' (the ways in), 'guest' (this tab plays as a guest), 'account' (signed in)
+    const mode = web ? AC.mode : 'device';
+    const named = board && (mode === 'device' || mode === 'account'); // a guest is not on the leaderboard
+    const playLabel = hasSave ? 'Keep playing' : mode === 'choose' || mode === 'guest' ? 'Play as a guest' : 'Play';
+    const small = mode === 'device' ? 'Sound on for the music. Saves on this device.'
+      : mode === 'account' ? 'Sound on for the music. Your game is saved to your account.' : 'Sound on for the music. Guest games are not saved.';
+    const t = h('div', { class: 'title' + (web ? ' web ' + mode : ''), id: 'title' }, `
       <header class="title-head">
         <p class="brand">Currents and Critters</p>
         <h1>Learn <span>and</span> Dive</h1>
         <p class="tagline">Eat, grow and become bigger sea animals. Every one comes with a real fun fact.</p>
       </header>
       <section class="title-card" aria-label="Your animal">
+        ${hello ? '<p class="auth-hello" id="hello" role="status"></p>' : ''}
         <div class="title-animal">
           <img class="title-fish" id="title-fish" alt="">
           <div class="title-who"><small>${hasSave ? 'You swim as the' : 'You start as a'}</small><p class="you-are" id="you-are"></p><p class="title-stats" id="title-stats"></p></div>
         </div>
-        ${board ? `<div class="name-box">
+        ${web ? '<div class="auth" id="auth-title"></div>' : ''}
+        ${named ? `<div class="name-box">
           <label for="nick">Your name on the leaderboard <em>(you can skip this)</em></label>
           <div class="name-row" id="name-row"><button class="pill dice" id="dice" type="button">Make one up</button></div>
           <p class="name-note" id="name-note">${NAME_NOTE}</p>
         </div>` : ''}
-        <button class="pill gold big" id="play" data-focus>${hasSave ? 'Keep playing' : 'Play'}</button>
+        <button class="pill ${mode === 'choose' ? 'guest' : 'gold'} big" id="play" data-focus>${playLabel}</button>
+        ${mode === 'choose' ? '<p class="name-note guest-note" id="guest-note">Guest games are not saved.</p>' : ''}
       </section>
-      <p class="small">Sound on for the music. Saves on this device.</p>`);
+      <p class="small">${small}</p>`);
     document.body.appendChild(t);
-    const fish = $('#title-fish', t), note = board ? $('#name-note', t) : null, inp = board ? nameInput() : null;
+    const fish = $('#title-fish', t), note = named ? $('#name-note', t) : null, inp = named ? nameInput() : null;
+    if (hello) $('#hello', t).textContent = hello;
     fish.src = art(s.animal); fish.alt = nameOf(s.animal);
     if (a.faces === 'left') fish.style.scale = '-1 1'; // face the way it is about to leap
     $('#you-are', t).textContent = nameOf(s.animal);
@@ -1209,10 +1370,27 @@
       $('#dice', t).onclick = () => { inp.value = window.GULP_NAMES.made(); note.classList.remove('bad'); note.textContent = NAME_NOTE; };
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     }
+    if (web) {
+      const box = $('#auth-title', t), play = $('#play', t), gnote = $('#guest-note', t);
+      const ways = start => authBox(box, { title: true, start, onPane: pane => { play.hidden = pane !== 'pick'; if (gnote) gnote.hidden = pane !== 'pick'; t.classList.toggle('form', pane !== 'pick'); } });
+      if (mode === 'choose') ways('pick');
+      else {
+        const who = h('p', { class: 'auth-who' }), out = h('button', { class: 'link', type: 'button', id: mode === 'account' ? 'a-signout' : 'a-open' });
+        who.textContent = mode === 'account' ? (AC.how === 'google' ? 'Signed in with Google.' : `Signed in as ${AC.name}.`) : 'Playing as a guest: this game is not saved.';
+        out.textContent = mode === 'account' ? 'Sign out' : 'Sign in or create an account';
+        out.onclick = async () => {
+          A.sfx.tap();
+          if (mode === 'guest') { box.replaceChildren(); ways('pick'); return; }
+          busy(out, 'Signing out...'); await AC.signOut(); startAgain();
+        };
+        box.append(who, out);
+      }
+    }
     setTimeout(() => $('#play', t).focus(), 50);
     const go = () => {
       let nick = null;
       if (inp && inp.value.trim()) { nick = checkName(inp, note); if (!nick) return; }
+      if (mode === 'choose') G.playAsGuest();
       const rect = fish.getBoundingClientRect();
       fish.style.visibility = 'hidden'; // the game's own fish takes its place and leaps
       t.classList.add('out'); setTimeout(() => t.remove(), 450);

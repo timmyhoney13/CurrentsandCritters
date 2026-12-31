@@ -56,6 +56,37 @@ h1,h2{font-family:Cinzel,Georgia,serif;font-weight:900;line-height:1.05;margin:0
 .join .name-row{justify-content:flex-start;margin:10px 0 4px}
 .join .name-note{margin-bottom:8px}
 .title .small{font-size:14px;font-weight:700;color:var(--soft);margin:0}
+/* ---------- signing in, on the website copy (src/core/account.js): the title card and the Account panel ---------- */
+.title.web{overflow-y:auto;align-content:safe center}
+.title.web.form .title-animal,.title.web.form .tagline{display:none}
+.auth{display:grid;gap:10px;justify-items:stretch;text-align:center}
+.auth-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.auth-row .pill{min-height:54px;padding:8px 10px;font-size:19px;white-space:nowrap}
+.pill.google{background:#fff;font-size:17px;min-height:50px}
+.pill.google svg{flex:none}
+.pill.guest{background:var(--card)}
+.title .pill.guest.big{font-size:22px;min-height:58px}
+.guest-note{justify-self:center;margin-top:-6px}
+.auth-lead,.auth-hello{margin:0;padding:8px 12px;border-radius:16px;background:#eaf6f7;border:2px solid var(--line);font-size:15px;font-weight:800;color:var(--deep);text-wrap:balance}
+.auth-hello{background:#fff3cf;border-color:rgba(200,147,32,.35);color:var(--ink)}
+.auth-who{margin:0;font-weight:900;font-size:16px}
+.auth-form{display:grid;gap:10px;text-align:left}
+.auth-title{margin:0;font-family:Cinzel,Georgia,serif;font-weight:900;font-size:24px;text-align:center}
+.auth-field{display:grid;gap:4px}
+.auth-field label{font-weight:900;font-size:15px}
+.auth-field label em{font-style:normal;font-weight:700;color:var(--soft)}
+.auth-line{display:flex;gap:8px;align-items:center}
+.auth-line input{flex:1;min-height:48px;padding:8px 16px;border-radius:16px;border:3px solid var(--ink);background:#fff;font:800 18px Nunito,sans-serif;color:var(--ink);-webkit-user-select:text;user-select:text}
+.auth-line input:focus{outline:4px solid var(--gold-hi);outline-offset:2px}
+.pill.eye{min-height:48px;padding:6px 14px;font-size:15px;box-shadow:0 3px 0 var(--ink)}
+.auth-hint{margin:0;font-size:13.5px;color:var(--soft);font-weight:700}
+.auth-form .name-note{max-width:none}
+.auth-links{display:flex;flex-wrap:wrap;gap:2px 16px;justify-content:center}
+button.link{background:none;border:0;padding:6px 2px;font-weight:900;font-size:15px;color:var(--deep);text-decoration:underline;text-underline-offset:3px}
+.pill:disabled,button.link:disabled{opacity:.7;cursor:default}
+.panel.account{width:min(520px,100%)}
+.panel.account .auth{margin-top:8px}
+.set.acct .acct-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 /* ---------- depth gauge: how deep you are, and how deep this animal can swim ---------- */
 .depth{position:absolute;right:calc(12px + var(--safe-r));top:calc(50% + 90px);transform:translateY(-50%);width:56px;height:min(210px,26vh,calc(100% - 460px));pointer-events:none}
 .depth-bar{position:absolute;right:16px;top:0;bottom:0;width:14px;border-radius:9px;background:rgba(21,50,92,.5);box-shadow:0 0 0 3px var(--ink);overflow:hidden}
@@ -484,7 +515,9 @@ label.set{grid-template-columns:1fr auto;cursor:pointer}
   .up-ic{width:44px;height:44px;grid-area:ic}.up-ic img{width:42px;height:42px}.up-name{grid-area:name}.lv{grid-area:lv;justify-items:start;grid-template-columns:auto 1fr;align-items:center;column-gap:8px;min-width:0}.lv>i{width:100%;max-width:120px}.buy{grid-area:buy;min-width:88px;font-size:17px}
   .set{grid-template-columns:1fr auto;grid-template-areas:"l t" "r r"}
   .set>span{grid-area:l}.set input[type=checkbox]{grid-area:t}.set input[type=range]{grid-area:r}
-  .set.two{grid-template-areas:none}.set.two .pill{grid-area:auto}
+  .set.two{grid-template-areas:none}.set.two>*{grid-area:auto}
+  .set.acct{grid-template-columns:1fr}.set.acct .acct-btns{justify-content:flex-start}
+  .auth-row .pill{font-size:17px}
   /* upright, the right edge is the depth gauge's, from below the fun fact tab down to above the round buttons,
      with the zone's name under it; the notes and the depth banner stay to its left */
   .depth{top:calc(300px + var(--safe-t));transform:none;width:48px;height:min(220px,calc(100% - 452px - var(--safe-t) - var(--safe-b)))}

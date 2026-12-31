@@ -4,7 +4,13 @@
 (function () {
   'use strict';
   const C = window.GULP_CONFIG, ST = window.GULP_STATE, A = window.GULP_AUDIO, hud = window.GULP_HUD;
-  const store = (() => { try { const k = '__gulp_probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
+  const local = (() => { try { const k = '__gulp_probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
+  // Where the game is saved. The claude.ai copy: this device. The website copy (src/core/account.js): the signed-in
+  // account (kept on the game server, with a copy here), this tab only for a guest, or nowhere yet while the title
+  // asks which.
+  const ACC = window.GULP_ACCOUNT && window.GULP_ACCOUNT.enabled ? window.GULP_ACCOUNT : null;
+  const where = ACC ? ACC.boot(ST) : null;
+  let store = where ? where.store : local;
 
   const bus = new Phaser.Events.EventEmitter();
   const G = window.Gulp = {
@@ -18,6 +24,13 @@
     today: () => G.dayOverride || ST.today(new Date(G.now())) // the calendar day: today's market special and the chest's boost
   };
   const hadSave = !!(store && store.getItem(ST.SAVE_KEY));
+  // a new account with nothing played yet: its username is its name on the leaderboard
+  if (ACC && ACC.mode === 'account' && ACC.kept('newname') && !G.state.board.nick) {
+    const n = ACC.kept('newname');
+    if (window.GULP_NAMES.allowed(n)) G.state.board = { on: true, nick: n };
+    ACC.keep('newname', null);
+  }
+  G.playAsGuest = () => { if (ACC) { const st = ACC.playAsGuest(); if (st) store = st; } };
   const name = id => (window.GULP_FACTS[id] || {}).name || id;
 
   // ---------- settings ----------
@@ -295,7 +308,12 @@
     return true;
   };
 
-  G.reset = function () {
+  G.reset = async function () {
+    // signed in, the account's game on the game server starts over too, or the next visit would bring it back
+    if (ACC && ACC.signedIn && !(await ACC.startOver(ST.fresh()))) {
+      hud.hint('Starting over needs the game server for a moment. Try again soon.', 6000);
+      return;
+    }
     A.stopMusic();
     if (window.GULP_BOARD && G.state.board.on) window.GULP_BOARD.leave(G.state); // starting over takes you off the board
     try { store && store.removeItem(ST.SAVE_KEY); store && store.removeItem(ST.BAK_KEY); } catch (e) { /* storage blocked */ }
@@ -326,8 +344,9 @@
 
   // ---------- saving ----------
   setInterval(() => { if (G.playing && !G.resetting) G.save(); }, 5000);
-  document.addEventListener('visibilitychange', () => { A.hold(document.hidden); if (document.hidden && !G.resetting) G.save(); });
-  window.addEventListener('pagehide', () => { if (!G.resetting) G.save(); });
+  // and, signed in on the website, to the game server as the page is put away (with the token already at hand)
+  document.addEventListener('visibilitychange', () => { A.hold(document.hidden); if (document.hidden && !G.resetting) { G.save(); if (ACC) ACC.pushNow(true); } });
+  window.addEventListener('pagehide', () => { if (!G.resetting) { G.save(); if (ACC) ACC.pushNow(true); } });
 
   // ---------- Phaser ----------
   class Boot extends Phaser.Scene {
@@ -401,7 +420,7 @@
       G.hudReady = true;
       G.applySettings();
       document.getElementById('loading').remove();
-      hud.showTitle(hadSave, play);
+      hud.showTitle(hadSave, play, ACC ? ACC.takeNote() : '');
       checkBadges();
       if (window.GULP_BOARD) window.GULP_BOARD.start();
     });

@@ -8,14 +8,26 @@ asked for it on 2026-12-29: "make it so you can create a name or use a random
 one and whatever device you are playing with you will stick to and it will
 save device per device but you can see others names on the game".
 
-ONE ROW PER DEVICE
-There are no accounts. The first time a device joins, the game makes two
-random strings for itself and keeps them in localStorage: a device id and a
-key. The id names the row; the key proves the row is this device's. The
-server keeps only hashes of both, so the stored board holds neither. Another
-device that knows a row's public id cannot change it, and a cleared browser
-simply starts a new row. A player on two devices has two rows, which is what
-was asked for.
+ONE ROW PER ACCOUNT (2026-12-31)
+The owner, 2026-12-31: "make it so everytime you sign in on a device you do
+not create a new person on the leaderboard after you make your name that is
+your name", then "make it so you can sign in with google and stuff or just
+play as guest". So the website copy signs in with the Currents and Critters
+account (the card game's: a username and password, or Google), and a signed-in
+game sends its Firebase ID token. The token is verified here and the row is the
+account's, whatever device sent it: one person, one row. Guests are not on the
+board. The row is keyed by a hash of the account's uid, so the stored board
+holds no uid either.
+
+THE ROWS FROM BEFORE: ONE PER DEVICE
+Until then there were no accounts. The first time a device joined, the game
+made two random strings for itself and kept them in localStorage: a device id
+and a key. The id named the row; the key proved the row was this device's. The
+server keeps only hashes of both. Those rows stay on the board, and a game
+from before can still update its own. The first time that device signs in, it
+sends its id and key with the token: if the account has no row yet, the device's
+row becomes the account's (same place, same coins, same public id); if it has
+one, the device's row goes, so the person is on the board once.
 
 CHILD SAFETY (the game is for ages 8 and up)
   * Joining is a choice. Nothing is sent until the player types a nickname or
@@ -57,8 +69,12 @@ the signal on to whatever handled it before: the server stops exactly as it
 did without this module, only with the last changes saved.
 
     GET  /api/learn-and-dive/board[?me=<public id>]   the top rows, the total, your rank
-    POST /api/learn-and-dive/score  {device, key, nick, animal, coins, met}
+    POST /api/learn-and-dive/score  {idToken, nick, animal, coins, met[, device, key]}   a signed-in game
+    POST /api/learn-and-dive/leave  {idToken}
+    POST /api/learn-and-dive/score  {device, key, nick, animal, coins, met}   a game from before accounts
     POST /api/learn-and-dive/leave  {device, key}
+
+The game's save itself (a signed-in player's progress) is learn_and_dive_saves.py.
 """
 
 from __future__ import annotations
@@ -161,6 +177,7 @@ def _same_name(nick: str) -> str:
 #  WIRING
 # ═══════════════════════════════════════════════════════════════════════════
 _get_firestore: Callable[[], Any] = lambda: None
+_verify_token: Callable[[str], Optional[dict]] = lambda token: None   # multiplayer_server's Firebase check
 _clock: Callable[[], float] = time.time   # the tests set their own clock
 
 _LOCK = threading.RLock()
@@ -181,10 +198,12 @@ _RL: Dict[str, Tuple[int, float]] = {}
 _RL_LOCK = threading.Lock()
 
 
-def init(*, get_firestore, start_flusher: bool = True) -> None:
-    """Wire up Firestore. Nothing is read until the first request asks."""
-    global _get_firestore, _flusher
+def init(*, get_firestore, verify_token=None, start_flusher: bool = True) -> None:
+    """Wire up Firestore and the ID token check. Nothing is read until the first request asks."""
+    global _get_firestore, _verify_token, _flusher
     _get_firestore = get_firestore
+    if verify_token is not None:
+        _verify_token = verify_token
     if start_flusher and _flusher is None:
         _flusher = threading.Thread(target=_flush_loop, name="learn-and-dive-board", daemon=True)
         _flusher.start()
@@ -216,10 +235,12 @@ def _save_on_stop_signal() -> None:
         pass  # not the main thread: the loop and the atexit save still run
 
 
-def _reset_for_tests(get_firestore=lambda: None, clock=time.time) -> None:
-    global _get_firestore, _clock, _rows, _loaded, _persist, _load_failed_at, _dirty, _version, _last_flush, _sorted
+def _reset_for_tests(get_firestore=lambda: None, clock=time.time, verify_token=lambda token: None) -> None:
+    global _get_firestore, _verify_token, _clock, _rows, _loaded, _persist, _load_failed_at, _dirty, _version
+    global _last_flush, _sorted
     with _LOCK:
         _get_firestore = get_firestore
+        _verify_token = verify_token
         _clock = clock
         _rows = {}
         _loaded = False
@@ -434,6 +455,35 @@ def _whole(value: Any, low: int, high: int) -> Optional[int]:
     return max(low, min(high, int(value)))
 
 
+def _account(body: Dict[str, Any]) -> Optional[str]:
+    """The uid of a verified Firebase ID token in the body, or None."""
+    token = body.get("idToken")
+    if not isinstance(token, str) or not token or len(token) > 4096:
+        return None
+    try:
+        claims = _verify_token(token)
+    except Exception:  # noqa: BLE001 - a bad token is just not signed in
+        claims = None
+    uid = claims.get("uid") if isinstance(claims, dict) else None
+    return uid if isinstance(uid, str) and 0 < len(uid) <= 128 else None
+
+
+def _place(body: Dict[str, Any]) -> Tuple[Optional[Tuple[str, str, str]], Optional[Tuple[int, Dict[str, Any]]]]:
+    """Where a request's row lives: (row key, key hash, public id for a new row), or the refusal.
+    A request with an idToken is an account's, and only a token that checks out will do; one without is a
+    device's (a game from before accounts)."""
+    if "idToken" in body:
+        uid = _account(body)
+        if uid is None:
+            return None, (401, {"ok": False, "error": "signin"})
+        return (_hash("account", uid), _hash("account-key", uid)[:32], _hash("pid", "account|" + uid)[:12]), None
+    ident = _identity(body)
+    if not ident:
+        return None, (400, {"ok": False, "error": "bad_device"})
+    device, key = ident
+    return (_hash("device", device), _hash("key", key)[:32], _hash("pid", device)[:12]), None
+
+
 def _identity(body: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     device, key = body.get("device"), body.get("key")
     if not isinstance(device, str) or not isinstance(key, str):
@@ -456,10 +506,10 @@ def read_board(me: Any = None, client: str = "") -> Tuple[int, Dict[str, Any]]:
 def post_score(body: Dict[str, Any], client: str = "") -> Tuple[int, Dict[str, Any]]:
     if client and not _rate_ok("post", client, POSTS_PER_MINUTE, 60):
         return 429, {"ok": False, "error": "too_many_requests"}
-    ident = _identity(body)
-    if not ident:
-        return 400, {"ok": False, "error": "bad_device"}
-    device, key = ident
+    place, refused = _place(body)
+    if refused:
+        return refused
+    h, kh, new_pid = place
     nick = body.get("nick")
     if not allowed(nick):
         why = "rude" if isinstance(nick, str) and rude(nick) else "bad"
@@ -474,10 +524,17 @@ def post_score(body: Dict[str, Any], client: str = "") -> Tuple[int, Dict[str, A
     with _LOCK:
         if not _ensure_loaded():
             return 503, {"ok": False, "error": "unavailable"}
-        h, kh = _hash("device", device), _hash("key", key)[:32]
         row = _rows.get(h)
         if row is not None and not hmac.compare_digest(row["k"], kh):
             return 403, {"ok": False, "error": "key"}
+        old = _old_device_row(body) if "idToken" in body else None
+        if old is not None and old != h:
+            # this device's row from before accounts: it becomes the account's row, or goes if there is one
+            moved = _rows.pop(old)
+            if row is None:
+                moved["k"] = kh
+                _rows[h] = row = moved
+            _changed()
         same = _same_name(nick)
         for other_h, other in _rows.items():
             if other_h != h and _same_name(other["n"]) == same:
@@ -491,7 +548,7 @@ def post_score(body: Dict[str, Any], client: str = "") -> Tuple[int, Dict[str, A
             if len(_rows) >= MAX_ROWS:
                 _make_room(len(_rows) - MAX_ROWS + 1)
             coins = min(claim, START_MAX)
-            row = {"p": _hash("pid", device)[:12], "k": kh, "s": now}
+            row = {"p": new_pid, "k": kh, "s": now}
             _rows[h] = row
         else:
             most = row["c"] + max(0.0, now - row["t"]) * RATE_PER_SEC + BURST
@@ -503,20 +560,31 @@ def post_score(body: Dict[str, Any], client: str = "") -> Tuple[int, Dict[str, A
         return 200, out
 
 
+def _old_device_row(body: Dict[str, Any]) -> Optional[str]:
+    """The key of the row this device made before accounts, if the body proves it is this device's."""
+    ident = _identity(body)
+    if not ident:
+        return None
+    h = _hash("device", ident[0])
+    row = _rows.get(h)
+    if row is None or not hmac.compare_digest(row["k"], _hash("key", ident[1])[:32]):
+        return None
+    return h
+
+
 def leave(body: Dict[str, Any], client: str = "") -> Tuple[int, Dict[str, Any]]:
     if client and not _rate_ok("post", client, POSTS_PER_MINUTE, 60):
         return 429, {"ok": False, "error": "too_many_requests"}
-    ident = _identity(body)
-    if not ident:
-        return 400, {"ok": False, "error": "bad_device"}
-    device, key = ident
+    place, refused = _place(body)
+    if refused:
+        return refused
+    h, kh, _ = place
     with _LOCK:
         if not _ensure_loaded():
             return 503, {"ok": False, "error": "unavailable"}
-        h = _hash("device", device)
         row = _rows.get(h)
         if row is not None:
-            if not hmac.compare_digest(row["k"], _hash("key", key)[:32]):
+            if not hmac.compare_digest(row["k"], kh):
                 return 403, {"ok": False, "error": "key"}
             _rows.pop(h, None)
             _changed()

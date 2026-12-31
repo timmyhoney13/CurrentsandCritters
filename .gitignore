@@ -263,10 +263,12 @@
 # for how fast they can grow, kept as ONE Firestore document. The server
 # imports it, so a missing entry here is a server that will not boot.
 !learn_and_dive_board.py
+!learn_and_dive_saves.py
 # Its tests: the name rules and animal list matching the game's own files,
 # a device's key guarding its row, names unique, scores clamped, the stored
 # board never overwritten after a failed read, and the real HTTP routes.
 !test_learn_and_dive_board.py
+!test_learn_and_dive_saves.py
 # Plush RESERVATIONS: the pre-order page on currentsandcritters.com/preorder AND
 # beardedsealstudios.com/preorder (which loads plush/preorder.js and
 # plush/catalog.json from this site). plush_reserve.py is imported at module

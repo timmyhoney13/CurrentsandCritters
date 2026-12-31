@@ -29,12 +29,19 @@
  *   6. THE GAME NOT STARTING from the website copy. learn-and-dive/ is written by tools/copy-to-site.js in the
  *      Learn and Dive project: it must boot on its own copy of Phaser (a hung cdnjs request has held the page
  *      blank before), and fetch nothing from claude.ai or cdnjs: only the website, its fonts, and its leaderboard.
- *   7. THE LEADERBOARD (owner, 2026-12-29: "make it so you can create a name or use a random one and whatever
- *      device you are playing with you will stick to and it will save device per device but you can see others
- *      names on the game"). It lives on the game server (learn_and_dive_board.py), so here it runs against the
- *      real one: a name typed or made up on the title joins it, the sign in the water and the journal show the
- *      other players' names, a reload is still the same row, another device gets a row of its own and cannot
- *      take a name already used, and leaving takes the row away.
+ *   7. SIGNING IN, AND THE LEADERBOARD (owner, 2026-12-31: "make it so everytime you sign in on a device you do
+ *      not create a new person on the leaderboard after you make your name that is your name", then "make it so
+ *      you can sign in with google and stuff or just play as guest but your info will not save when you click
+ *      create account just have it so you create a username and password and recovery email if needed"). The
+ *      leaderboard and the signed-in player's saved game live on the game server (learn_and_dive_board.py,
+ *      learn_and_dive_saves.py), so here they run against the real one. Firebase is the one stand-in: its SDK is
+ *      answered with a small fake whose users live in this test, and the game server is told to read the fake's
+ *      tokens ("tok:<uid>"), so no real account is ever touched. Checked: a guest plays, is not on the board, and
+ *      the game is gone with the tab; a game saved on the device before accounts moves into a new account, and so
+ *      does that device's old row on the board; the username is the name on the board; another device signs in to
+ *      the same game and the same row; the game that is further along wins between two devices; a wrong password
+ *      and a bad new username are told plainly; Google shows only where Firebase allows this website; signing
+ *      out; leaving takes the row away.
  *   8. Player-facing text with an em dash or an emoji in it (the site has neither).
  *
  * In Chrome, nothing reaches the live sites. Every request is answered here: currentsandcritters.com from this
@@ -190,6 +197,11 @@ function startGameServer(stateDir) {
   const py = spawn("python3", ["-c", [
     "import os, multiplayer_server as mp",
     "mp.ROOM_STATE_DIR = os.environ['CC_TEST_STATE_DIR']",
+    // the fake Firebase below hands out "tok:<uid>"; the real server is told to read those (in this process only)
+    "import learn_and_dive_board as board, learn_and_dive_saves as saves",
+    "fake = lambda t: {'uid': t[4:]} if isinstance(t, str) and t.startswith('tok:') and len(t) > 4 else None",
+    "board._verify_token = fake",
+    "saves._verify_token = fake",
     "s = mp.StableThreadingHTTPServer(('127.0.0.1', 0), mp.MultiplayerHandler)",
     "print(s.server_address[1], flush=True)",
     "s.serve_forever()",
@@ -312,6 +324,58 @@ const IS_CARDS = "!!document.getElementById('pv-game') && !document.querySelecto
 const LOADED = "document.fonts.status === 'loaded' && [...document.images].every(i => i.complete)";
 const HERE = `({ url: location.href, chooser: ${IS_CHOOSER}, cards: ${IS_CARDS}, state: history.state })`;
 
+// ---------- a stand-in for Firebase Authentication ----------
+// The website's /firebase-config.js, Firebase's two compat scripts from gstatic, the project's list of domains Google
+// sign-in may be used on, and the accounts themselves (fake-auth.test, which only this test answers). The game only
+// ever uses this much of Firebase.
+const FAKE_CONFIG = 'window.__FISH_FIREBASE_CONFIG = {"apiKey":"test-key","authDomain":"test.firebaseapp.com","projectId":"test"};';
+const FAKE_APP = `(function () {
+  const apps = [];
+  window.firebase = { apps, initializeApp(cfg) { const app = { options: cfg, auth: () => window.firebase.__auth() }; apps.push(app); return app; }, app() { return apps[0]; } };
+})();`;
+const FAKE_AUTH = `(function () {
+  const F = window.firebase, KEY = 'fakeauth.user', listeners = [];
+  let current = JSON.parse(localStorage.getItem(KEY) || 'null');
+  const api = (path, body) => fetch('https://fake-auth.test/' + path, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+  const keep = () => localStorage.setItem(KEY, JSON.stringify(current));
+  const mk = u => u && { uid: u.uid, email: u.email, get displayName() { return u.displayName || null; },
+    getIdToken: async () => 'tok:' + u.uid,
+    updateProfile: async p => { u.displayName = p.displayName; keep(); await api('profile', { uid: u.uid, displayName: p.displayName }); } };
+  const set = u => { current = u; keep(); for (const f of listeners.slice()) f(mk(current)); };
+  const auth = {
+    get currentUser() { return mk(current); },
+    onAuthStateChanged(f) { listeners.push(f); setTimeout(() => f(mk(current)), 0); return () => { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); }; },
+    async signInWithEmailAndPassword(email, pass) { const r = await api('signin', { email, pass }); if (r.error) throw { code: r.error }; set(r.user); return { user: mk(current) }; },
+    async createUserWithEmailAndPassword(email, pass) { const r = await api('create', { email, pass }); if (r.error) throw { code: r.error }; set(r.user); return { user: mk(current) }; },
+    async signOut() { set(null); },
+    signInWithPopup() { window.__googleTried = (window.__googleTried || 0) + 1; return Promise.reject({ code: 'auth/popup-blocked' }); }
+  };
+  function GoogleAuthProvider() {}
+  GoogleAuthProvider.prototype.setCustomParameters = function () {};
+  F.__auth = () => auth;
+  F.auth = Object.assign(() => auth, { GoogleAuthProvider });
+})();`;
+const FAKE_USERS = new Map();   // login email -> { uid, pass, displayName }
+const fakeAuth = { googleDomains: ["localhost", "play.currentsandcritters.com"], calls: [] };
+function fakeAuthAnswer(pathname, body) {
+  let b = {}; try { b = JSON.parse(body || "{}"); } catch (_) {}
+  fakeAuth.calls.push(pathname);
+  const email = String(b.email || "").toLowerCase(), u = FAKE_USERS.get(email);
+  if (pathname === "/create") {
+    if (u) return { error: "auth/email-already-in-use" };
+    const nu = { uid: "uid" + (FAKE_USERS.size + 1) + "x" + Math.random().toString(36).slice(2, 8), email, pass: b.pass, displayName: null };
+    FAKE_USERS.set(email, nu);
+    return { user: { uid: nu.uid, email, displayName: null } };
+  }
+  if (pathname === "/signin") {
+    if (!u) return { error: "auth/user-not-found" };
+    if (u.pass !== b.pass) return { error: "auth/invalid-credential" };
+    return { user: { uid: u.uid, email, displayName: u.displayName } };
+  }
+  if (pathname === "/profile") { for (const x of FAKE_USERS.values()) if (x.uid === b.uid) x.displayName = b.displayName; return { ok: true }; }
+  return { error: "auth/internal-error" };
+}
+
 async function browserChecks() {
   section("In Chrome");
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "ccplay-state-"));
@@ -341,6 +405,18 @@ async function browserChecks() {
             for (const one of [].concat(v)) headers.push({ name: k, value: String(one) });
         return cdp.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: res.status, responseHeaders: headers, body: res.body.toString("base64") });
       };
+      const js = t => answer({ status: 200, headers: { "content-type": "text/javascript", "access-control-allow-origin": "*" }, body: Buffer.from(t) });
+      const json = o => answer({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" }, body: Buffer.from(JSON.stringify(o)) });
+      if (u.hostname === "currentsandcritters.com" && u.pathname === "/firebase-config.js") { asked.push({ url: u.href, kind, to: "firebase" }); return js(FAKE_CONFIG); }
+      if (u.hostname === "www.gstatic.com" && u.pathname === "/firebasejs/10.12.0/firebase-app-compat.js") { asked.push({ url: u.href, kind, to: "firebase" }); return js(FAKE_APP); }
+      if (u.hostname === "www.gstatic.com" && u.pathname === "/firebasejs/10.12.0/firebase-auth-compat.js") { asked.push({ url: u.href, kind, to: "firebase" }); return js(FAKE_AUTH); }
+      if (u.hostname === "www.googleapis.com" && u.pathname === "/identitytoolkit/v3/relyingparty/getProjectConfig") { asked.push({ url: u.href, kind, to: "firebase" }); return json({ projectId: "test", authorizedDomains: fakeAuth.googleDomains }); }
+      if (u.hostname === "fake-auth.test") {
+        if (p.request.method === "OPTIONS") return answer({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST" }, body: Buffer.alloc(0) });
+        asked.push({ url: u.href, kind, to: "firebase" });
+        const body = p.request.postData != null ? p.request.postData : (p.request.postDataEntries || []).map(e => Buffer.from(e.bytes || "", "base64").toString("utf8")).join("");
+        return json(fakeAuthAnswer(u.pathname, body));
+      }
       if (u.hostname === "currentsandcritters.com") { asked.push({ url: u.href, kind, to: "site" }); return answer(website(u.href)); }
       if (u.hostname === "play.currentsandcritters.com") {
         if (kind === "Document" || u.pathname.startsWith("/api/")) {
@@ -540,105 +616,228 @@ async function browserChecks() {
       await cdp.eval(`try { localStorage.clear() } catch (e) {}`);
       const up = await cdp.go(SITE + url, "!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading')");
       ok(!!up, `${url} boots to the title screen`);
+      await waitFor(() => cdp.eval(`window.GULP_ACCOUNT.status === 'ready'`), 10000);
       const t = await cdp.eval(`({ phaser: window.Phaser && Phaser.VERSION, board: window.GULP_BOARD && window.GULP_BOARD.enabled, kind: window.GULP_BOARD && window.GULP_BOARD.kind,
-        nick: !!document.getElementById('nick'), dice: !!document.getElementById('dice'), canvas: !!document.querySelector('#game canvas'),
-        label: (document.querySelector('.name-box label') || {}).textContent || '', device: localStorage.getItem('gulp.device') })`);
+        mode: window.GULP_ACCOUNT.mode, nick: !!document.getElementById('nick'), canvas: !!document.querySelector('#game canvas'),
+        signin: (document.getElementById('a-signin') || {}).textContent || '', create: (document.getElementById('a-create') || {}).textContent || '',
+        google: !!document.getElementById('a-google') && !document.getElementById('a-google').hidden,
+        play: document.getElementById('play').textContent, guest: (document.getElementById('guest-note') || {}).textContent || '',
+        device: localStorage.getItem('gulp.device'), saved: Object.keys(localStorage).filter(k => /^gulp\.(save|acct)/.test(k)) })`);
       ok(t.phaser === "3.80.1" && t.canvas, `${url}: Phaser ${t.phaser} from the site's own copy draws the game`);
-      ok(t.board === true && t.kind === "site" && t.nick && t.dice && /leaderboard/.test(t.label) && /skip/.test(t.label),
-        `${url}: the title asks for a leaderboard name, says it can be skipped, and has Make one up (${t.label.trim()})`);
-      ok(t.device === null, `${url}: nothing about this device is made or kept before it joins`);
+      ok(t.board === true && t.kind === "site" && t.mode === "choose" && t.signin === "Sign in" && t.create === "Create account" && t.play === "Play as a guest" && /not saved/.test(t.guest) && !t.nick,
+        `${url}: the title offers Sign in, Create account and Play as a guest, and says a guest game is not saved (${t.play}; ${t.guest})`);
+      ok(!t.google, `${url}: no Google button while Firebase does not list currentsandcritters.com for Google sign-in`);
+      ok(t.device === null && !t.saved.length, `${url}: nothing about this device is made or kept before anyone chooses (${t.saved.join(", ")})`);
       const reqs = cdp.events.filter(e => e.method === "Network.requestWillBeSent").map(e => ({ url: e.params.request.url, method: e.params.request.method }));
-      const away = reqs.filter(r => !r.url.startsWith(SITE + "/") && !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url) && !r.url.startsWith("data:") && !r.url.startsWith("blob:") && !r.url.startsWith(BOARD_API + "board"));
-      ok(!away.length, `${url}: nothing is fetched but the website, its fonts and its leaderboard` + (away.length ? ": " + away.slice(0, 3).map(r => r.url).join(", ") : ""));
+      const FIREBASE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/10\.12\.0\/firebase-(app|auth)-compat\.js|www\.googleapis\.com\/identitytoolkit\/v3\/relyingparty\/getProjectConfig\?)/;
+      const away = reqs.filter(r => !r.url.startsWith(SITE + "/") && !/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.url) && !r.url.startsWith("data:") && !r.url.startsWith("blob:") && !r.url.startsWith(BOARD_API + "board") && !FIREBASE.test(r.url));
+      ok(!away.length, `${url}: nothing is fetched but the website, its fonts, its leaderboard and Firebase's sign-in scripts` + (away.length ? ": " + away.slice(0, 3).map(r => r.url).join(", ") : ""));
       ok(!reqs.some(r => r.url.startsWith(BOARD_API) && r.method !== "GET"), `${url}: before anyone joins, the leaderboard is only read, never written`);
       const missing = cdp.events.filter(e => e.method === "Network.responseReceived" && e.params.response.status >= 400).map(e => e.params.response.url);
       ok(!missing.length, `${url}: every file it asks for is there` + (missing.length ? ": " + missing.slice(0, 3).join(", ") : ""));
     }
-    // another player is already on the board, from another device
+    // ---- the other players: one from before accounts (a device's row), one signed in ----
     const OTHER = { device: "otherdevice0123456789", key: "otherkey0123456789abcdefghij" };
-    const seeded = await boardCall(gamePort, "score", Object.assign({ nick: "Brave Bunker", animal: "bunker", coins: 900, met: 7 }, OTHER));
-    ok(seeded.status === 200 && seeded.out.total === 1, "another device is on the game server's leaderboard (" + seeded.status + ")");
-    // a name typed on the title joins the board when Play is pressed
-    await cdp.eval(`(() => { const i = document.getElementById('nick'); i.value = 'Jolly Manta'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await cdp.eval(`document.getElementById('play').click()`);
-    const playing = await waitFor(() => cdp.eval(`!!(window.Gulp.pier() && window.Gulp.pier().board && window.Gulp.pier().mode === 'play')`), 15000);
-    ok(!!playing, "Play starts the game");
-    const joined = await waitFor(() => cdp.eval(`window.GULP_BOARD.rows.length === 2 && window.GULP_BOARD.me ? { me: window.GULP_BOARD.me, rank: window.GULP_BOARD.rank, rows: window.GULP_BOARD.rows.map(r => r.nick + ':' + r.coins), device: JSON.parse(localStorage.getItem('gulp.device') || 'null'), on: window.Gulp.state.board.on, nick: window.Gulp.state.board.nick } : null`), 15000);
-    ok(!!joined && joined.on && joined.nick === "Jolly Manta" && joined.rows.join() === "Brave Bunker:900,Jolly Manta:0" && joined.rank === 2,
-      "the name typed on the title is on the leaderboard, under the other player's: " + JSON.stringify(joined && joined.rows));
-    const dev = joined && joined.device;
-    ok(!!dev && /^[A-Za-z0-9_-]{22}$/.test(dev.id) && /^[A-Za-z0-9_-]{32}$/.test(dev.key) && dev.pid === joined.me,
-      "this device made its own random id and key when it joined, and keeps them, with its public id (" + (dev && dev.pid) + ")");
-    let server = await boardCall(gamePort, "board?me=" + (dev && dev.pid));
-    ok(server.status === 200 && server.out.total === 2 && server.out.me && server.out.me.rank === 2 && server.out.rows.some(r => r.nick === "Jolly Manta" && r.animal === "mullet"),
-      "the game server has the row: Jolly Manta, the Mullet, number 2 of 2");
-    ok(!JSON.stringify(server.out).includes(dev && dev.id) && !JSON.stringify(server.out).includes(dev && dev.key), "the board never shows a device's id or key");
+    let seeded = await boardCall(gamePort, "score", Object.assign({ nick: "Brave Bunker", animal: "bunker", coins: 900, met: 7 }, OTHER));
+    ok(seeded.status === 200 && seeded.out.total === 1, "a player from before accounts is on the game server's leaderboard (" + seeded.status + ")");
+    seeded = await boardCall(gamePort, "score", { idToken: "tok:someone-else", nick: "Kelp Kid", animal: "mullet", coins: 40, met: 2 });
+    ok(seeded.status === 200 && seeded.out.total === 2, "and a signed-in player (" + seeded.status + ")");
+    const NAMES = "window.GULP_BOARD.rows.map(r => r.nick + ':' + r.coins).join()";
+    const TITLE_UP = "!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading') && window.GULP_ACCOUNT.status !== 'loading'";
+    const startPlay = async () => { await cdp.eval(`document.getElementById('play').click()`); return waitFor(() => cdp.eval(`!!(window.Gulp.pier() && window.Gulp.pier().mode === 'play')`), 15000); };
+    const fill = (id, v) => cdp.eval(`(() => { const i = document.getElementById(${JSON.stringify(id)}); i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const submit = () => cdp.eval(`document.getElementById('a-go').click()`);
+    const msg = () => cdp.eval(`(document.getElementById('a-msg') || {}).textContent || ''`);
+    // a new device: nothing kept (the open page is told not to save on its way out, as a tab on another device would not)
+    const newDevice = async () => { await cdp.eval(`(() => { if (window.Gulp) window.Gulp.resetting = true; localStorage.clear(); sessionStorage.clear(); })()`); return cdp.reload(TITLE_UP); };
+
+    // ---- 1. a guest plays, is not on the board, and the game goes with the tab ----
+    await newDevice();
+    ok(!!(await startPlay()), "Play as a guest starts the game");
+    let g = await cdp.eval(`({ mode: window.GULP_ACCOUNT.mode, on: window.Gulp.state.board.on, canWrite: window.GULP_BOARD.canWrite })`);
+    ok(g.mode === "guest" && g.on === false && g.canWrite === false, "a guest is playing, and is not on the leaderboard: " + JSON.stringify(g));
+    await cdp.eval(`(() => { const s = window.Gulp.state; s.life.coins += 75; s.coins += 75; window.Gulp.save(); window.GULP_BOARD.push(s, true); })()`);
+    await sleep(800);
+    ok(!asked.some(a => a.url.startsWith(BOARD_API + "score")), "a guest's game sends nothing to the leaderboard");
+    await cdp.eval(`window.GULP_HUD.openJournal('board')`); await sleep(400);
+    let jt = await cdp.eval(`(document.querySelector('#lb-me') || {}).innerText || ''`);
+    ok(/Sign in or create an account to put your name on the leaderboard/.test(jt) && !!(await cdp.eval(`!!document.getElementById('lb-signin')`)), "the journal's Leaderboard tab tells a guest how to get on it: " + JSON.stringify(jt.slice(0, 90)));
+    await cdp.eval(`window.GULP_HUD.closePanel()`);
+    await cdp.eval(`window.GULP_HUD.openSettings()`); await sleep(300);
+    jt = await cdp.eval(`(document.getElementById('acct-row') || {}).innerText || ''`);
+    ok(/Playing as a guest/.test(jt) && /not saved/.test(jt) && !!(await cdp.eval(`!!document.getElementById('signin')`)), "Settings says it is a guest game, not saved, with Sign in");
+    await cdp.eval(`window.GULP_HUD.closePanel()`);
+    ok((await cdp.eval(`Object.keys(localStorage).filter(k => /^gulp\.(save|acct)/.test(k)).join()`)) === "", "nothing of a guest's game is kept on the device");
+    await cdp.reload(TITLE_UP);
+    g = await cdp.eval(`({ mode: window.GULP_ACCOUNT.mode, coins: window.Gulp.state.life.coins, who: (document.querySelector('.auth-who') || {}).textContent || '', play: document.getElementById('play').textContent })`);
+    ok(g.mode === "guest" && g.coins === 75 && /guest/.test(g.who) && g.play === "Keep playing", "a reload in the same tab keeps the guest game: " + JSON.stringify(g));
+    await cdp.eval(`sessionStorage.clear()`);   // the tab is closed
+    await cdp.reload(TITLE_UP);
+    g = await cdp.eval(`({ mode: window.GULP_ACCOUNT.mode, coins: window.Gulp.state.life.coins })`);
+    ok(g.mode === "choose" && g.coins === 0, "with the tab gone, so is the guest game: the title asks again, from the start: " + JSON.stringify(g));
+
+    // ---- 2. a game saved on this device before accounts, and its old row, move into a new account ----
+    const MINE = { device: "mydevice0123456789abcd", key: "mykey0123456789abcdefghijklmnop" };
+    seeded = await boardCall(gamePort, "score", Object.assign({ nick: "Jolly Manta", animal: "sardine", coins: 300, met: 8 }, MINE));
+    ok(seeded.status === 200 && seeded.out.total === 3, "this device's own row from before accounts is on the board: Jolly Manta");
+    const oldPid = seeded.out.me.id;
+    await cdp.eval(`(() => {
+      const s = window.GULP_STATE.fresh();
+      s.animal = 'sardine'; s.have = ['mullet', 'sardine']; s.found = ['mullet', 'sardine']; s.coins = 300; s.life.coins = 300; s.board = { on: true, nick: 'Jolly Manta' };
+      localStorage.setItem('gulp.save', JSON.stringify(s));
+      localStorage.setItem('gulp.device', JSON.stringify({ id: ${JSON.stringify(MINE.device)}, key: ${JSON.stringify(MINE.key)}, pid: ${JSON.stringify(oldPid)} }));
+    })()`);
+    await cdp.reload(TITLE_UP);
+    g = await cdp.eval(`({ lead: (document.querySelector('.auth-lead') || {}).textContent || '', coins: window.Gulp.state.life.coins })`);
+    ok(/This device has a game saved: the Sardine with 300 Critter Coins/.test(g.lead) && g.coins === 0, "the title says this device has a saved game, and to sign in or make an account to keep it: " + JSON.stringify(g.lead));
+    await cdp.eval(`document.getElementById('a-create').click()`); await sleep(200);
+    g = await cdp.eval(`({ fields: [...document.querySelectorAll('.auth-form input')].map(i => i.id + ':' + i.type), play: document.getElementById('play').hidden, hints: [...document.querySelectorAll('.auth-form .auth-hint')].map(p => p.textContent).join(' | '), label: [...document.querySelectorAll('.auth-form label')].map(l => l.textContent).join(' | ') })`);
+    ok(g.fields.join() === "a-user:text,a-pass:password,a-mail:email" && g.play, "Create account asks for a username, a password and a recovery email, and nothing else: " + g.fields.join());
+    ok(/skip this/.test(g.label) && /grown-up/.test(g.hints) && /not your real name/.test(g.hints), "the recovery email can be skipped and is a grown-up's, and the username is not a real name: " + g.hints);
+    const tries = [["Jo", "reef2026ok", "", /3 to 15 letters/], ["Coral 2", "reef2026ok", "", /letters A to Z only/], ["Coral", "short1", "", /at least 8/],
+      ["Coral", "reefreef", "", /letters and numbers together/], ["Coral", "coral2026x", "", /not your username/], ["Coral", "reef2026ok", "not-an-email", /does not look right/]];
+    for (const [u, pw, em, want] of tries) {
+      await fill("a-user", u); await fill("a-pass", pw); await fill("a-mail", em); await submit();
+      const said = await waitFor(async () => { const m = await msg(); return m ? m : null; }, 4000);
+      ok(want.test(said || ""), `a new account with ${JSON.stringify(u)} / ${JSON.stringify(pw)} / ${JSON.stringify(em)} is refused, and says why: ${said}`);
+    }
+    ok(!fakeAuth.calls.includes("/create"), "none of those even reached Firebase");
+    FAKE_USERS.set("coral@players.currentsandcritters.com", { uid: "taken-uid", email: "coral@players.currentsandcritters.com", pass: "x", displayName: "Coral" });
+    await fill("a-user", "Coral"); await fill("a-pass", "reef2026ok"); await fill("a-mail", ""); await submit();
+    let said = await waitFor(async () => { const m = await msg(); return /taken/.test(m) ? m : null; }, 6000);
+    ok(!!said, "a username somebody has is refused: " + said);
+    FAKE_USERS.delete("coral@players.currentsandcritters.com");
+    cdp.events.length = 0;
+    await cdp.act(async () => { await fill("a-user", "Coral"); await fill("a-pass", "reef2026ok"); await submit(); }, TITLE_UP + " && window.GULP_ACCOUNT.mode === 'account'");
+    g = await cdp.eval(`({ mode: window.GULP_ACCOUNT.mode, name: window.GULP_ACCOUNT.name, hello: (document.getElementById('hello') || {}).textContent || '', who: (document.querySelector('.auth-who') || {}).textContent || '',
+      nick: (document.getElementById('nick') || {}).value, coins: window.Gulp.state.life.coins, animal: window.Gulp.state.animal, play: document.getElementById('play').textContent,
+      legacy: localStorage.getItem('gulp.save'), before: !!localStorage.getItem('gulp.save.before-account'), small: document.querySelector('.title .small').textContent })`);
+    ok(g.mode === "account" && g.name === "Coral" && /signed in as Coral/.test(g.hello) && /Signed in as Coral/.test(g.who), "the account is made, and the page starts again signed in: " + JSON.stringify([g.hello, g.who]));
+    ok(g.coins === 300 && g.animal === "sardine" && g.play === "Keep playing", "the game this device had saved is the account's game now: the Sardine with 300 coins");
+    ok(g.legacy === null && g.before, "the device's old save is put aside (kept as gulp.save.before-account), so it is not offered again");
+    ok(g.nick === "Coral", "the username is the name on the leaderboard: the title's name box says Coral");
+    ok(/saved to your account/.test(g.small), "the title says the game is saved to the account: " + g.small);
+    const uid = [...FAKE_USERS.values()].find(u => u.email === "coral@players.currentsandcritters.com").uid;
+    let cloud = await waitFor(async () => { const r = await boardCall(gamePort, "save/get", { idToken: "tok:" + uid }); return r.out.save ? r : null; }, 15000);
+    ok(!!cloud && cloud.out.coins === 300 && cloud.out.save.animal === "sardine", "the game server has the account's game: 300 coins, the Sardine (" + (cloud && cloud.out.coins) + ")");
+    ok([...FAKE_USERS.values()].find(u => u.uid === uid).displayName === "Coral", "Firebase's display name is the username, so the card game knows what to call the account");
+    ok(!!(await startPlay()), "Keep playing starts the game, signed in");
+    let joined = await waitFor(() => cdp.eval(`window.GULP_BOARD.me && /Coral/.test(${NAMES}) ? { names: ${NAMES}, me: window.GULP_BOARD.me, device: localStorage.getItem('gulp.device') } : null`), 15000);
+    ok(!!joined && joined.names === "Brave Bunker:900,Coral:300,Kelp Kid:40" && joined.me === oldPid,
+      "the device's old row is the account's now, under its username, in the same place: " + (joined && joined.names));
+    ok(!!joined && joined.device === null, "and the device's old id and key are gone: the account is what holds the row");
+    let server = await boardCall(gamePort, "board");
+    ok(server.out.total === 3 && !server.out.rows.some(r => r.nick === "Jolly Manta"), "the game server has three rows, and no Jolly Manta: one person, one row");
     const posts = asked.filter(a => a.url.startsWith(BOARD_API + "score"));
     ok(posts.length >= 1 && posts.every(a => a.method === "POST"), `the game sent its score to the game server (${posts.length} sent)`);
-    // the sign in the water is the leaderboard now, with the other player's name on it
+    // the sign in the water and the journal
     await sleep(1800);
-    const sign = await cdp.eval(`(() => { const p = window.Gulp.pier(), b = p.board; return { title: p.children.list.some(o => o.text === 'Leaderboard'), records: p.children.list.some(o => o.text === 'My Records'), foot: b.foot.text, rows: b.rows.map(r => r.rank.text + ' ' + r.name.text + ' ' + r.coins.text) }; })()`);
-    ok(sign && sign.title && !sign.records && sign.rows[0] === "1 Brave Bunker 900" && sign.rows[1] === "2 Jolly Manta 0" && sign.foot === "Tap to see it all",
-      "the sign under Critter Cove is the Leaderboard, not My Records, with both names on it: " + (sign && sign.rows.slice(0, 2).join(", ")));
+    const sign = await cdp.eval(`(() => { const p = window.Gulp.pier(), b = p.board; return { title: p.children.list.some(o => o.text === 'Leaderboard'), rows: b.rows.map(r => r.rank.text + ' ' + r.name.text + ' ' + r.coins.text), foot: b.foot.text }; })()`);
+    ok(sign && sign.title && sign.rows[0] === "1 Brave Bunker 900" && sign.rows[1] === "2 Coral 300" && sign.foot === "Tap to see it all",
+      "the sign under Critter Cove shows the board: " + (sign && sign.rows.slice(0, 3).join(", ")));
     await cdp.eval(`window.GULP_HUD.openJournal('board')`); await sleep(500);
-    const j = await cdp.eval(`({ tabs: [...document.querySelectorAll('.tabs [data-t]')].map(b => b.dataset.t), on: (document.querySelector('.tabs [aria-selected="true"]') || { dataset: {} }).dataset.t || '',
-      rows: [...document.querySelectorAll('#lb-list .board li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()), mine: (document.querySelector('#lb-list li.mine .nick') || {}).textContent || '',
-      me: (document.querySelector('#lb-me') || {}).innerText || '', sub: (document.querySelector('.tab-body .sub') || {}).textContent || '' })`);
-    ok(j && j.tabs.includes("board") && j.tabs.includes("records") && j.on === "board", `the journal opens on its Leaderboard tab (${j && j.tabs.join(", ")})`);
-    ok(j && j.rows.join(" | ") === "1 Brave Bunker 900 | 2 Jolly Manta (you) 0" && j.mine === "Jolly Manta (you)", "it lists the other player and you, marked (you): " + (j && j.rows.join(" | ")));
-    ok(j && /You are on the leaderboard as Jolly Manta/.test(j.me) && /Leave the leaderboard/.test(j.me) && /This device keeps your place/.test(j.me) && /for fun, not an official ranking/.test(j.me),
-      "it says you are on it, how to leave, that this device keeps your place, and that it is for fun");
-    const leaked = await cdp.eval(`/claude\\.ai|My Records sign|Contributor/.test(document.body.innerText)`);
-    ok(leaked === false, "no word of claude.ai anywhere on screen");
-    await cdp.eval(`window.GULP_HUD.closePanel && window.GULP_HUD.closePanel()`);
-    // the same device after a reload: the same row, not a new one
-    await cdp.eval(`window.Gulp.save()`);
-    await cdp.reload("!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading')");
-    const back = await cdp.eval(`({ nick: (document.getElementById('nick') || {}).value, device: JSON.parse(localStorage.getItem('gulp.device') || 'null') })`);
-    ok(back && back.nick === "Jolly Manta" && back.device && back.device.id === dev.id, "after a reload the title still has the name, and the device is the same one");
-    await cdp.eval(`document.getElementById('play').click()`);
-    await waitFor(() => cdp.eval(`window.Gulp.pier() && window.Gulp.pier().mode === 'play'`), 15000);
-    await cdp.eval(`(() => { const s = window.Gulp.state; s.life.coins += 250; s.coins += 250; window.GULP_BOARD.push(s, true); })()`);
-    const updated = await waitFor(async () => { const r = await boardCall(gamePort, "board"); return r.out.rows && r.out.rows.find(x => x.nick === "Jolly Manta" && x.coins === 250) ? r : null; }, 10000);
-    ok(!!updated && updated.out.total === 2, "this device updates its own row: still 2 rows, Jolly Manta now 250 coins (" + (updated && JSON.stringify(updated.out.rows.map(r => r.nick + ':' + r.coins))) + ")");
-    // a game server that is asleep (the free plan sleeps when nobody plays; a cold start measured 16.4 s): while the
-    // first look at the board is on its way, the sign and the journal say it is loading, never that nobody is on it
+    const j = await cdp.eval(`({ rows: [...document.querySelectorAll('#lb-list .board li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()), me: (document.querySelector('#lb-me') || {}).innerText || '', sub: (document.querySelector('.tab-body .sub') || {}).textContent || '' })`);
+    ok(j.rows.join(" | ") === "1 Brave Bunker 900 | 2 Coral (you) 300 | 3 Kelp Kid 40", "the journal lists everyone, you marked (you): " + j.rows.join(" | "));
+    ok(/You are on the leaderboard as Coral/.test(j.me) && /Leave the leaderboard/.test(j.me) && /same on every device you sign in on/.test(j.me) && /for fun, not an official ranking/.test(j.me) && /every device they sign in on/.test(j.sub),
+      "it says you are on it, how to leave, that the account keeps your place on every device, and that it is for fun");
+    ok((await cdp.eval(`/claude\\.ai|Contributor/.test(document.body.innerText)`)) === false, "no word of claude.ai anywhere on screen");
+    await cdp.eval(`window.GULP_HUD.closePanel()`);
+    await cdp.eval(`window.GULP_HUD.openSettings()`); await sleep(300);
+    jt = await cdp.eval(`(document.getElementById('acct-row') || {}).innerText || ''`);
+    ok(/Signed in as Coral/.test(jt) && !!(await cdp.eval(`!!document.getElementById('signout') && !!document.getElementById('addmail')`)), "Settings says who is signed in, with Sign out and Recovery email");
+    await cdp.eval(`document.getElementById('addmail').click()`); await sleep(300);
+    await fill("a-mail", "nope"); await submit();
+    said = await waitFor(async () => { const m = await msg(); return m ? m : null; }, 4000);
+    ok(/does not look right/.test(said || ""), "a recovery email that is not one is refused before it is sent: " + said);
+    await cdp.eval(`window.GULP_HUD.closePanel()`);
+    // more play is kept on the server
+    await cdp.eval(`(() => { const s = window.Gulp.state; s.life.coins += 200; s.coins += 200; window.Gulp.save(); return window.GULP_ACCOUNT.pushNow(false); })()`);
+    cloud = await waitFor(async () => { const r = await boardCall(gamePort, "save/get", { idToken: "tok:" + uid }); return r.out.coins === 500 ? r : null; }, 10000);
+    ok(!!cloud, "more play is saved to the account on the game server: 500 coins");
+
+    // ---- 3. another device: sign in, and it is the same game and the same row ----
+    await newDevice();
+    await cdp.eval(`document.getElementById('a-signin').click()`); await sleep(200);
+    await fill("a-user", "coral"); await fill("a-pass", "wrongpass1"); await submit();
+    said = await waitFor(async () => { const m = await msg(); return m ? m : null; }, 6000);
+    ok(/do not match/.test(said || ""), "a wrong password is told plainly: " + said);
+    await fill("a-user", "nobodyhere"); await fill("a-pass", "reef2026ok"); await submit();
+    said = await waitFor(async () => { const m = await msg(); return /no account/.test(m) ? m : null; }, 6000);
+    ok(!!said, "so is a username with no account: " + said);
+    await cdp.eval(`document.getElementById('a-forgot').click()`); await sleep(200);
+    await fill("a-user", "coral"); await submit();
+    said = await waitFor(async () => { const m = await msg(); return m ? m : null; }, 10000);
+    ok(/If that account has a confirmed recovery email/.test(said || ""), "Forgot your password asks the game server, which answers the same way whatever it finds: " + said);
+    await cdp.eval(`document.getElementById('a-back').click()`); await sleep(150);
+    await cdp.act(async () => { await fill("a-user", "coral"); await fill("a-pass", "reef2026ok"); await submit(); }, TITLE_UP + " && window.GULP_ACCOUNT.mode === 'account'");
+    g = await cdp.eval(`({ name: window.GULP_ACCOUNT.name, coins: window.Gulp.state.life.coins, animal: window.Gulp.state.animal, nick: (document.getElementById('nick') || {}).value })`);
+    ok(g.coins === 500 && g.animal === "sardine" && g.nick === "Coral", "signed in on another device (the username in small letters), it is the same game, 500 coins, and the same name: " + JSON.stringify(g));
+    ok(!!(await startPlay()), "and it plays");
+    joined = await waitFor(() => cdp.eval(`window.GULP_BOARD.me === ${JSON.stringify(oldPid)} && /Coral:500/.test(${NAMES}) ? ${NAMES} : null`), 15000);
+    server = await boardCall(gamePort, "board");
+    ok(!!joined && server.out.total === 3, "the same row, not a new person: still three rows (" + joined + ")");
+
+    // ---- 4. two devices out of step: the game that is further along wins ----
+    await cdp.eval(`(() => { const s = window.Gulp.state; s.life.coins += 400; s.coins += 400; window.Gulp.save(); return window.GULP_ACCOUNT.pushNow(false); })()`);
+    cloud = await waitFor(async () => { const r = await boardCall(gamePort, "save/get", { idToken: "tok:" + uid }); return r.out.coins === 900 ? r : null; }, 10000);
+    ok(!!cloud, "this device played on: 900 coins on the game server");
+    // the first device, still holding its copy from 500 coins, comes back (this tab stands in for it, so it must not save its 900 on the way)
+    await cdp.eval(`(() => { window.Gulp.resetting = true; const k = 'gulp.acct.' + ${JSON.stringify(uid)} + '.gulp.save'; const s = JSON.parse(localStorage.getItem(k)); s.life.coins = 500; s.coins = 500; localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem('gulp.acct.' + ${JSON.stringify(uid)} + '.pushed'); })()`);
+    await cdp.reload(TITLE_UP);
+    g = await waitFor(() => cdp.eval(`(document.getElementById('hello') || {}).textContent && window.Gulp.state.life.coins === 900 ? { hello: document.getElementById('hello').textContent, coins: window.Gulp.state.life.coins } : null`), 15000);
+    ok(!!g && /further along on another device/.test(g.hello), "a device with an older copy carries on from the newer game, and says so: " + JSON.stringify(g));
+    cloud = await boardCall(gamePort, "save/get", { idToken: "tok:" + uid });
+    ok(cloud.out.coins === 900, "and never writes its older game over it (" + cloud.out.coins + ")");
+    const older = await boardCall(gamePort, "save/put", { idToken: "tok:" + uid, save: Object.assign({}, cloud.out.save, { life: Object.assign({}, cloud.out.save.life, { coins: 10 }) }) });
+    ok(older.status === 409 && older.out.coins === 900, "the game server refuses an older game outright (" + older.status + ")");
+    const theirs = await boardCall(gamePort, "save/get", { idToken: "tok:someone-else" });
+    ok(theirs.status === 200 && theirs.out.save === null, "and another account's token reads only its own game, never this one");
+    const nobody = await boardCall(gamePort, "save/get", { idToken: "not a token" });
+    ok(nobody.status === 401, "and no token, no game (" + nobody.status + ")");
+
+    // ---- 5. a sleeping game server: the board says it is loading, never that nobody is on it ----
     wakesAt = Date.now() + 17000;
-    await cdp.reload("!!window.Gulp && !!document.getElementById('play') && !document.getElementById('loading')");
-    await cdp.eval(`document.getElementById('play').click()`);
-    await waitFor(() => cdp.eval(`window.Gulp.pier() && window.Gulp.pier().mode === 'play'`), 15000);
+    await cdp.reload(TITLE_UP);
+    await startPlay();
     const LOOK = `(() => { const b = window.Gulp.pier().board; return { status: window.GULP_BOARD.status, rows: window.GULP_BOARD.rows.length,
       sign: b.rows.map(r => r.name.text).filter(Boolean), foot: b.foot.text, list: (document.querySelector('#lb-list') || {}).innerText || '' }; })()`;
     const slow = await waitFor(async () => { const l = await cdp.eval(LOOK); return l && l.status === 'slow' ? l : null; }, 14000);
-    await sleep(1600); // the sign looks at the board every 1.5 seconds
+    await sleep(1600);
     const sleepy = await cdp.eval(LOOK);
     ok(!!slow && sleepy.status === 'slow' && !sleepy.rows && sleepy.sign.includes("Loading...") && !sleepy.sign.some(t => /Nobody/.test(t)),
       "while a sleeping game server wakes up, the sign says Loading..., not that nobody is on it: " + JSON.stringify(sleepy && sleepy.sign));
-    await cdp.eval(`window.GULP_HUD.openJournal('board')`); await sleep(500);
-    const waking = await cdp.eval(LOOK);
-    ok(waking.status === 'slow' && /Still loading the leaderboard/.test(waking.list) && !/Nobody/.test(waking.list),
-      "and the journal says it is still loading: " + JSON.stringify(waking.list));
-    const awake = await waitFor(async () => { const l = await cdp.eval(LOOK); return l && l.status === 'ready' && /Brave Bunker/.test(l.list) && /Jolly Manta/.test(l.list) ? l : null; }, 15000);
-    ok(!!awake, "once it answers, both names are there");
-    await cdp.eval(`window.GULP_HUD.closePanel && window.GULP_HUD.closePanel()`);
-    // another device (a cleared browser) gets a row of its own, and cannot take a name already on the board
-    const saved = await cdp.eval(`localStorage.getItem('gulp.device')`);
-    await cdp.eval(`(() => { localStorage.removeItem('gulp.device'); window.Gulp.state.board.on = false; })()`);
-    await cdp.eval(`window.GULP_BOARD.join(window.Gulp.state, 'jolly manta')`);
-    const refused = await waitFor(() => cdp.eval(`/already has the name/.test(window.GULP_BOARD.note) ? { on: window.Gulp.state.board.on, note: window.GULP_BOARD.note, hint: document.getElementById('hint').textContent } : null`), 10000);
-    ok(!!refused && refused.on === false && /Pick another name, or make one up/.test(refused.note) && /already has the name/.test(refused.hint),
-      "a new device cannot take a name already on the board (any capitals): it is told, and stays off the board: " + (refused && refused.note));
-    await cdp.eval(`window.GULP_BOARD.join(window.Gulp.state, window.GULP_BOARD.newNick())`);
-    const second = await waitFor(async () => { const r = await boardCall(gamePort, "board"); return r.out.total === 3 ? r : null; }, 10000);
-    ok(!!second, "with a made-up name it joins as a row of its own: 3 rows (" + (second && second.out.rows.map(r => r.nick).join(", ")) + ")");
-    // and leaving takes the row away
+    const awake = await waitFor(async () => { const l = await cdp.eval(LOOK); return l && l.status === 'ready' && l.rows === 3 ? l : null; }, 20000);
+    ok(!!awake, "once it answers, everyone is there");
+
+    // ---- 6. Google, where Firebase allows this website ----
+    fakeAuth.googleDomains = ["localhost", "play.currentsandcritters.com", "currentsandcritters.com"];
+    await cdp.eval(`(() => { window.Gulp.resetting = true; localStorage.removeItem('gulp.account'); localStorage.removeItem('fakeauth.user'); sessionStorage.clear(); })()`);
+    await cdp.reload(TITLE_UP);
+    const shown = await waitFor(() => cdp.eval(`!!document.getElementById('a-google') && !document.getElementById('a-google').hidden ? document.getElementById('a-google').textContent : null`), 8000);
+    ok(shown === "Continue with Google", "once Firebase lists currentsandcritters.com, the title shows Continue with Google");
+    await cdp.eval(`document.getElementById('a-google').click()`);
+    said = await waitFor(() => cdp.eval(`window.__googleTried === 1 && /blocked the Google window/.test(document.querySelector('.auth .name-note').textContent) ? document.querySelector('.auth .name-note').textContent : null`), 6000);
+    ok(!!said, "the button opens Google's window straight from the click, and says plainly when the browser blocks it: " + said);
+    fakeAuth.googleDomains = ["localhost", "play.currentsandcritters.com"];
+
+    // ---- 7. sign out, and leaving the board ----
+    await newDevice();
+    await cdp.eval(`document.getElementById('a-signin').click()`); await sleep(200);
+    await cdp.act(async () => { await fill("a-user", "Coral"); await fill("a-pass", "reef2026ok"); await submit(); }, TITLE_UP + " && window.GULP_ACCOUNT.mode === 'account'");
+    await startPlay();
+    await waitFor(() => cdp.eval(`window.GULP_BOARD.me === ${JSON.stringify(oldPid)}`), 15000);
     await cdp.eval(`window.GULP_BOARD.leave(window.Gulp.state)`);
     const gone = await waitFor(async () => { const r = await boardCall(gamePort, "board"); return r.out.total === 2 ? r : null; }, 10000);
-    ok(!!gone && gone.out.rows.map(r => r.nick).join() === "Brave Bunker,Jolly Manta", "leaving the leaderboard takes that device's row away");
-    await cdp.eval(`localStorage.setItem('gulp.device', ${JSON.stringify(saved)})`);
-    // what the server allows, from outside the game: another device cannot change Jolly Manta's row
-    const forged = await boardCall(gamePort, "score", { device: dev.id, key: "wrongkey0123456789abcdefghij", nick: "Jolly Manta", animal: "bottlenose-dolphin", coins: 999999, met: 40 });
+    ok(!!gone && gone.out.rows.map(r => r.nick).join() === "Brave Bunker,Kelp Kid", "leaving the leaderboard takes the account's row away");
+    await cdp.eval(`window.GULP_HUD.openSettings()`); await sleep(300);
+    await cdp.act(() => cdp.eval(`document.getElementById('signout').click()`), TITLE_UP + " && window.GULP_ACCOUNT.mode === 'choose'");
+    g = await cdp.eval(`({ mode: window.GULP_ACCOUNT.mode, hello: (document.getElementById('hello') || {}).textContent || '', mark: localStorage.getItem('gulp.account'), coins: window.Gulp.state.life.coins })`);
+    ok(g.mode === "choose" && /signed out/.test(g.hello) && g.mark === null && g.coins === 0, "Sign out: the title asks again, and the account's game is not on screen: " + JSON.stringify(g));
+    // what the server allows, from outside the game
+    const forged = await boardCall(gamePort, "score", { device: OTHER.device, key: "wrongkey0123456789abcdefghij", nick: "Brave Bunker", animal: "bottlenose-dolphin", coins: 999999, met: 40 });
     ok(forged.status === 403, "a device that does not hold the key cannot change someone's row (" + forged.status + ")");
+    const fake = await boardCall(gamePort, "score", { idToken: "made up", nick: "Mean Name", animal: "mullet", coins: 999999, met: 40 });
+    ok(fake.status === 401, "and a score with a token that does not check out is refused (" + fake.status + ")");
   } catch (err) {
     ok(false, "the browser run finished: " + (err && err.message));
   } finally {
